@@ -1,5 +1,8 @@
-add_to_be_removed = function(df_to_add, df_base, cause, comment = NULL, id_colname = "combined_id"){
+add_to_be_removed = function(df_to_add, df_base, cause, comment = NULL, id_colname = "combined_id", filter_correct = TRUE){
     # Function used to add the combined_id of patient that are supposed to be removed onto the removed_patient data.frame
+    # Inputs: 
+    # df_to_add: rows to be removed from the original data frame. That means, just use dplyr::filter() statements as input to this function
+    # df _base: is the current data.frame containing all rows of ppl that ought to be removed
     return(
         rbind(
             df_base,
@@ -7,7 +10,8 @@ add_to_be_removed = function(df_to_add, df_base, cause, comment = NULL, id_colna
                 dplyr::select(all_of(id_colname)) |> 
                 dplyr::mutate(
                     cause = cause,
-                    comment = comment
+                    comment = comment,
+                    filter_correct = filter_correct
                 )
         )
     )
@@ -22,6 +26,18 @@ rename_cols = function(df, rename_list){
     # )
     names(df)[names(df) %in% names(rename_list)] <- rename_list[names(df)[names(df) %in% names(rename_list)]]
     return(df)
+}
+
+
+add_orig_prefix = function(df, excluded_cols){
+    # We decided to use an orig_ prefix on the (most of the) initial variables. 
+    # This allows us to distinguish variables created by us from the already existing ones. 
+    # However, some variables do not require this prefix (like year or id). 
+    df |> 
+        dplyr::rename_with(
+            ~ paste0("orig_", .), # Function applied to each column
+            .cols = setdiff(names(df), excluded_cols) # Subselection of the columns NOT contained in excluded_cols
+        ) 
 }
 
 describe_variables = function(df, df_name = "df_name", output_file = "test.csv"){
