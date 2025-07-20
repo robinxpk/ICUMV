@@ -343,4 +343,8 @@ xyplot(mvna_fit)
 ######## 20.07.2025 ##########
 ##############################
 
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
 
+patient_long <- patient_long |> dplyr::select(study_id, time, event_type)
+
+# test fuer git
