@@ -4,7 +4,7 @@
 # https://github.com/REditorSupport/vscode-R/wiki/Plot-viewer
 
 libs = c(
-    "remote", # Install R packages from github
+    "remotes", # Install R packages from github
     "survival",
     "etm",
     "tidyverse",
