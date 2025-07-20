@@ -121,7 +121,35 @@ load_data = function(){
     patient = patient |> 
         dplyr::mutate(
             # original icu days work pretty well to identify censored observations
-            censored = orig_icu_days > 60,
+            end_of_obs_event = as.factor(
+                dplyr::case_when(
+                    # Pretty much the same filter as above, but now note which event happend at the corresponding date:
+                        # Either end of observing due to icu discharge or death
+                    !is.na(death_date) & !is.na(icu_discharge_date) ~ dplyr::case_when(
+                        death_date <= icu_discharge_date ~ dplyr::if_else(
+                            as.numeric(difftime(death_date, icu_admission_date, units = "days")) <= 60, "death", "censored"
+                        ),
+                        death_date > icu_discharge_date ~ dplyr::if_else(
+                            as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")) <= 60, "icu_discharge", "censored"
+                        ),
+                        TRUE ~ NA
+                    ),
+                    !is.na(death_date) ~ dplyr::case_when(
+                        death_date - icu_admission_date > 60 ~ "censored",
+                        death_date - icu_admission_date <= 60 ~ "death",
+                        TRUE ~ NA
+                    ),
+                    !is.na(icu_discharge_date) ~ dplyr::case_when(
+                        icu_discharge_date - icu_admission_date > 60 ~ "censored",
+                        icu_discharge_date - icu_admission_date <= 60 ~ "icu_discharge",
+                        TRUE ~ NA
+                    ),
+                    is.na(death_date) & is.na(icu_discharge_date) ~ "censored",
+                    TRUE ~ NA
+                )
+            ),
+            censored = end_of_obs_event == "censored",
+            orig_censored = orig_icu_days > 60, # Used internally to compare our censored cases with original ones. Curious..
             end_of_obs_date = dplyr::case_when(
                 # A person is no longer of interest after icu discharge or after death:
                     # If both dates are given, use the smaller date
@@ -133,26 +161,7 @@ load_data = function(){
                 censored ~ icu_admission_date + 61,
                 TRUE ~ NA
             ),
-            end_of_obs_event = dplyr::case_when(
-                # Pretty much the same filter as above, but now note which event happend at the corresponding date:
-                    # Either end of observing due to icu discharge or death
-                !is.na(death_date) & !is.na(icu_discharge_date) ~ dplyr::if_else(death_date <= icu_discharge_date, "death", "icu_discharge"),
-                !is.na(death_date) ~ "death",
-                !is.na(icu_discharge_date) ~ "icu_discharge",
-                censored ~ "censored",
-                TRUE ~ NA
-            ),
-            icu_days = dplyr::case_when(
-                # icu days are
-                    # 60+ if censored. That is, we set it to 61
-                    # death_date - icu_admission_date if died in icu
-                    # icu_discharge_date - icu_admission_date if discharged from icu
-                    # If none of these cases apply, flag as NA to further investigate
-                end_of_obs_event == "death" ~ as.numeric(difftime(death_date, icu_admission_date, units = "days")),
-                end_of_obs_event == "icu_discharge" ~ as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")),
-                censored ~ 61,
-                TRUE ~ NA
-            ),
+            icu_days = as.numeric(difftime(end_of_obs_date, icu_admission_date, units = "days")),
             icu_calender_days = floor(icu_days), 
             has_died = !is.na(death_date),
             has_died_in_icu = end_of_obs_event == "death",
@@ -191,18 +200,18 @@ load_data = function(){
 
     # Check if MV duration is correct:
     # ... Plot does not work rn. Wtf.. 
-    patient |> 
-    dplyr::mutate(issue = mv_duration_calender_days > icu_calender_days) |> 
-    ggplot() + 
-    geom_point(aes(x = mv_duration_calender_days, y = icu_calender_days, color = issue)) + 
-    facet_wrap(~has_mv_before_icu)
+    # patient |> 
+    # dplyr::mutate(issue = mv_duration_calender_days > icu_calender_days) |> 
+    # ggplot() + 
+    # geom_point(aes(x = mv_duration_calender_days, y = icu_calender_days, color = issue)) + 
+    # facet_wrap(~has_mv_before_icu)
     # Problem: ppl may be longer ventilated than they are on icu; At least it was possible last time I checked. lol. 
-    # Check this with the other data set :D 
-    patient |> 
-    dplyr::mutate(issue = mv_duration_calender_days > icu_calender_days) |> 
-    dplyr::filter(issue == T) |>  
-    dplyr::select(icu_admission_date, mv_start_date, icu_discharge_date, mv_discontinued_date, icu_calender_days, mv_duration) |> 
-    View()
+    # # Check this with the other data set :D 
+    # patient |> 
+    # dplyr::mutate(issue = mv_duration_calender_days > icu_calender_days) |> 
+    # dplyr::filter(issue == T) |>  
+    # dplyr::select(icu_admission_date, mv_start_date, icu_discharge_date, mv_discontinued_date, icu_calender_days, mv_duration) |> 
+    # View()
 
     # Check how many missing events exist, i.e. for how many ppl we neither have a date of icu discharge nor a time of death
     patient |> 
@@ -293,16 +302,49 @@ load_data = function(){
 
     # TODO: 
     # AssertCases: UNSERE Boolean sollten nie NA sein (alle has_Daten)
-    # Asserts: 
-        # Check that everyone has an icu_admission_date (i.e. everyone was in icu)
-        # Check that no NAs in censored flag
-        # Check that everyone has non-NA icu_days (since everyone was on icu, the duration must not be NA)
-        # Check that everyone has a non-zero icu_days (sounds weird; maybe this filter is not necessary)
-        # Check that death_date and icu_date are both NA iff censored
-        # Check that end_of_obs_date and end_of_obs_event is non-NA
-        # Check has_mv and has_mv_before_icu is non-NA
-        # Check mv_duration is non-NA (either 0 or non-zero)
-    assertthat::assert_that(FALSE)
+    # Asserts ---
+    # Check that everyone has an icu_admission_date (i.e. everyone was in icu)
+    NAs_in_icu_admission_date = (patient |> dplyr::filter(is.na(icu_admission_date)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_icu_admission_date, msg = "NAs in icu_admission_date")
+    
+    # Check that no NAs in censored flag
+    NAs_in_censored_column = (patient |> dplyr::filter(is.na(censored)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_censored_column, msg = "NAs in censored variable")
+
+    # Check that everyone has non-NA icu_days (since everyone was on icu, the duration must not be NA)
+    NAs_in_icu_days = (patient |> dplyr::filter(is.na(censored)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_icu_days, msg = "NAs in icu_days")
+
+    # Check that death_date and icu_discharge_date only both are NA if censored
+    censored_if_dates_missing = patient |> 
+        dplyr::filter(is.na(death_date), is.na(icu_discharge_date)) |> 
+        dplyr::filter(combined_id %in% (patient |> dplyr::filter(censored))$combined_id) |> 
+        nrow() != 0
+    assertthat::assert_that(!censored_if_dates_missing, msg = "For at least 1 observation, both dates (death and icu discharge) are NA, but patient is not censored")
+
+    # Check that end_of_obs_date and end_of_obs_event is non-NA
+    NAs_in_end_of_obs_event  = (patient |> dplyr::filter(is.na(end_of_obs_event)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_end_of_obs_event, msg = "end_of_obs_event contains NAs")
+    NAs_in_end_of_obs_date = (patient |> dplyr::filter(is.na(end_of_obs_date)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_end_of_obs_date, msg = "end_of_obs_date contains NAs")
+
+    # Check has_mv and has_mv_before_icu is non-NA
+    NAs_in_has_mv = (patient |> dplyr::filter(is.na(has_mv)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_has_mv, msg = "has_mv contains NAs")
+    NAs_in_has_mv_before_icu = (patient |> dplyr::filter(is.na(has_mv_before_icu)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_has_mv_before_icu, msg = "has_mv_before_icu contains NAs")
+
+    # Check mv_duration is non-NA (either 0 or non-zero)
+    NAs_in_mv_duration = (patient |> dplyr::filter(is.na(mv_duration)) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_mv_duration, msg = "Check mv_duration is non-NA (either 0 or non-zero)")
+
+    # Check that everyone that is still alive on icu and not discharged yet, is censored
+    is_censored_if_alive_and_not_discharged = (patient |> dplyr::filter(!has_died, is.na(icu_discharge_date), !censored) |> nrow()) == 0
+    assertthat::assert_that(is_censored_if_alive_and_not_discharged, msg = "Check that everyone that is still alive on icu and not discharged yet, is censored")
+
+    # General Check: None of our has_ variables is NA
+    NAs_in_our_booleans = (patient |> dplyr::select(contains("has"), -contains("orig_")) |> dplyr::filter(dplyr::if_all(everything(), ~is.na(.))) |> nrow()) != 0
+    assertthat::assert_that(!NAs_in_our_booleans, msg = "Some of the booleans we created are NA")
 
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
     saveRDS(removed_patient, file = "consulting05-2025-mv/data/removed_patient.Rds")

@@ -29,6 +29,10 @@ patient |> dplyr::filter(has_mv_before_icu == FALSE) |>
 # - ueberpruefen ob leute die nicht gestorben sind aber kein hospital discharge date haben censored sind
 # - anzahl has_dies = false und NA bei death_date stimmt nicht ueberein
 # 2657 Patienten sind nicht gestorben aber haben kein hospital discharge date
+  # Solution:
+  # -> No hospital discharge AND not censored is all right, bc we care about icu discharge. 
+  # That is, someone may still be in hospital and alive, but discharged from icu and thus not censored for our purpose
+  # Added to load_data function: check that !has_died & is.na(icu_discharge_date) --> censored
 patient |> dplyr::filter(has_died == FALSE) |> nrow()
 patient |> dplyr::filter(has_died == FALSE & is.na(hospital_discharge_date)) |> nrow()
 patient |> dplyr::filter(is.na(death_date) & is.na(hospital_discharge_date)) |> nrow()
@@ -39,13 +43,17 @@ patient |> dplyr::filter(is.na(death_date) & is.na(icu_discharge_date)) |> nrow(
 
 # to do:
 # 10 patients mit hospital discharge date obwohl has_died = true
+  # Solution:
+  # Weird shit :D 
+  # Filter these? 
 patient |> dplyr::filter(has_died == TRUE & !is.na(hospital_discharge_date)) |> nrow()
-patient |> dplyr::filter(has_died == TRUE & !is.na(hospital_discharge_date)) |> dplyr::select(hospital_discharge_date, death_date)
+patient |> dplyr::filter(has_died == TRUE & !is.na(hospital_discharge_date)) |> dplyr::select(hospital_discharge_date, death_date, icu_discharge_date) |> print(n = 50)
 
 # to do 
 # 35 patients mit einem death date obwohl has_died = flase
+  # Solution: solved
 patient |> dplyr::filter(!is.na(death_date) & has_died == FALSE) |> nrow()
-test <- patient |> dplyr::filter(!is.na(death_date) & has_died == FALSE) |> select(death_date, icu_discharge_date, hospital_discharge_date)
+test <- patient |> dplyr::filter(!is.na(death_date) & has_died == FALSE) |> dplyr::select(death_date, icu_discharge_date, hospital_discharge_date)
 
 # 0 patients ohne death date wenn has_dies = true
 patient |> dplyr::filter(is.na(death_date) & has_died == TRUE) |> nrow()
@@ -61,6 +69,9 @@ patient |> dplyr::filter(is.na(death_date) & has_died == TRUE) |> nrow()
 ### Indikator fuer ICU, no MV ###
 # to do:
 # viele NAs in has_mv_discontinued_in_icu, kann nicht ohne weiteres für den Uebergang von icu mit mv zu icu ohne mv benutzt werden
+  # Solution: 
+  # Variable giga useless IMO; dropped it, but check this:
+  # patient |> dplyr::filter(is.na(mv_discontinued_date), mv_duration > 0) |> nrow()
 patient |> dplyr::filter(is.na(has_mv_discontinued_in_icu)) |> nrow()
 
 # stattdessen erstellen von neuer Variable: 
