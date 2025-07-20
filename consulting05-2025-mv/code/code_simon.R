@@ -1,5 +1,7 @@
 setwd("/home/icuanalyses")
 
+# test change
+
 patient = readRDS("consulting05-2025-mv/data/patient.Rds")
 
 # only select a small subset of columns for first model fitting
