@@ -7,6 +7,7 @@ libs = c(
     "remotes", # Install R packages from github
     "survival",
     "etm",
+    "mvna",
     "tidyverse",
     "ggplot2",
     "assertthat", # For asserting statements that are vital
