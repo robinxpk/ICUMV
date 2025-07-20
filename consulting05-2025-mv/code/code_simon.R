@@ -31,6 +31,8 @@ patient = patient |> dplyr::select(
 # --------------- (1) verify has_died is correctly set up ---------------
 # death date NA (i.e. didn't die), but has_died -> should be 0
 patient |> dplyr::filter(is.na(death_date), has_died) |> nrow()
+# looks good
+
 # death date exists (i.e. died), but has_died not TRUE -> should be 0
 patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
 # looks good
@@ -38,29 +40,33 @@ patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
 
 
 
-# TODO: are all cases covered?
 # --------------- (2) verify has_died_in_icu is correctly set up ---------------
-# test definition of has_died_in_icu: death date exists (i.e. died), was not discharged from ICU
+# text-book-definition of has_died_in_icu
+# death date exists (i.e. died), was not discharged from ICU
 patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow()
 patient |> dplyr::filter(has_died_in_icu) |> nrow()
 # TODO: is off by 3
 
+# text-book-definition of has_died_in_icu, test now in direct conjunction with has_died_in_icu
 # death date exists, was not discharged from ICU, and has_died_in_icu, should be same as has_died_in_icu
 patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 patient |> dplyr::filter(has_died_in_icu) |> nrow()
 # TODO: is off by 25 -> why is this even a different number of "off" than the prior check???
 
-# death date exists, was discharged from ICU -> died after ICU, all good, can be anything >= 0 and <= all records
-patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date)) |> nrow()
+# died in hospital
+# death date exists, was discharged from ICU, and has_died_in_icu -> should be 0
+patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu) |> nrow()
+# TODO: is off by 25
+
+# censored case, never died, never discharged from ICU
+# death date NA, icu_discharge_date NA, and has_died_in_icu -> should be 0
+patient |> dplyr::filter(is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 # looks good
 
-# death date NA (i.e. didn't die), was discharged from ICU -> alive patient, all good, can be anything >= 0 and <= all records
-patient |> dplyr::filter(is.na(death_date), !is.na(icu_discharge_date)) |> nrow()
+# alive patient, never died, was discharged from ICU
+# death date NA, was discharged from ICU, and has_died_in_icu -> should be 0
+patient |> dplyr::filter(is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 # looks good
-
-# death date NA, was not discharged from ICU -> censored case
-patient |> dplyr::filter(is.na(death_date), is.na(icu_discharge_date)) |> nrow()
-# TODO: these have probably been already detected by us??? hence the 0 cases?
 # --------------- (2) verify has_died_in_icu is correctly set up ---------------
 
 
