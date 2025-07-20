@@ -346,7 +346,70 @@ load_data = function(){
     NAs_in_our_booleans = (patient |> dplyr::select(contains("has"), -contains("orig_")) |> dplyr::filter(dplyr::if_all(everything(), ~is.na(.))) |> nrow()) != 0
     assertthat::assert_that(!NAs_in_our_booleans, msg = "Some of the booleans we created are NA")
 
+    # Finally, add time columns for the journey of a patient:
+    # Course of a patient is fully described by:
+        # 1) Hospital admission date: Date when we start recording his journey
+        # 2) ICU admission date: Date when he is admitted to icu. This is where t = 0 
+        # 3) optional: Start date of MV 
+        # 4) optional: Date when MV discontinued
+        # 5) icu discharge or death date: Date when person leaves icu (dead or alive...) and our consideration stops
+        # 6) optional: hospital discharge date: Date when patient leaves hospital
+    patient = patient |> 
+        dplyr::mutate(
+            # step 1)
+            hospital_admission_time = as.numeric(difftime(hospital_admission_date, icu_admission_date, units = "days")),
+            # step 2)
+            icu_admission_time = as.numeric(difftime(icu_admission_date, icu_admission_date, units = "days")),       
+            # step 3)
+            mv_start_time = as.numeric(difftime(mv_start_date, icu_admission_date, units = "days")),            
+            # step 4)
+            mv_discontinued_time = as.numeric(difftime(mv_discontinued_date, icu_admission_date, units = "days")),     
+            # step 5).1
+            icu_discharge_time = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")),       
+            # step 5).2
+            death_time = as.numeric(difftime(death_date, icu_admission_date, units = "days")),               
+            # step 6)
+            hospital_discharge_time = as.numeric(difftime(hospital_discharge_date, icu_admission_date, units = "days")),
+            # Bonus step: Also define the end_of_obs_time
+                # end_of_obs_date is either death or icu discharge date already, depending on which occured first. 
+                # For censored cases, end_of_obs_date is icu_admission_date + 61 days
+            end_of_obs_time = as.numeric(difftime(end_of_obs_date, icu_admission_date, units = "days")),
+        ) 
+
+
+        # Long format ---
+        patient_long = patient |> 
+            # dplyr::mutate(root_time = icu_admission_date) |> # Added root_time to center time to it. Can drop it after that
+            tidyr::pivot_longer(
+                cols = c(
+                    # Course of a patient is fully described by:
+                        # 1) Hospital admission date: Date when we start recording his journey
+                        # 2) ICU admission date: Date when he is admitted to icu. This is where t = 0 
+                        # 3) optional: Start date of MV 
+                        # 4) optional: Date when MV discontinued
+                        # 5) icu discharge or death date: Date when person leaves icu (dead or alive...) and our consideration stops
+                        # 6) optional: hospital discharge date: Date when patient leaves hospital
+                    # Thus, we can elongate the whole df, filling an event_date column with each of these dates and we just drop rows where event_date is NA
+                    # Thereby, we drop events that did not happend anyway resulting in a correctly ordered patient journey. Then, mutate the date to be t = 0 for icu_admission_date
+                    "hospital_admission_time",  # step 1)
+                    "icu_admission_time",       # step 2)
+                    "mv_start_time",            # step 3)
+                    "mv_discontinued_time",     # step 4)
+                    "icu_discharge_time",       # step 5).1
+                    "death_time",               # step 5).2
+                    "hospital_discharge_time"   # step 6)
+                ),
+                names_to = "event_type", 
+                names_pattern = "(.*)_time",
+                values_to = "time",
+                
+            ) |> 
+            dplyr::filter(!is.na(time))  # Filter rows where event_date is NA. These events did not happend then
+            # dplyr::mutate(time = as.numeric(difftime(event_date, root_time, units = "days"))) |> 
+            # dplyr::select(-root_time) 
+
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
+    saveRDS(patient_long, file = "consulting05-2025-mv/data/patient_long.Rds")
     saveRDS(removed_patient, file = "consulting05-2025-mv/data/removed_patient.Rds")
 }
 

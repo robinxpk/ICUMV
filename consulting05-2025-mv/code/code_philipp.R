@@ -10,7 +10,8 @@ sum(is.na(patient$mv_start_date))
 patient |> dplyr::filter(is.na(mv_duration)) |> nrow()
 patient |> dplyr::filter(mv_duration == 0) |> nrow()
 test <- patient |> dplyr::filter(mv_duration == 0) |> 
-    dplyr::select(mv_start_date, mv_discontinued_date, icu_discharge_date, death_date, hospital_discharge_date, icu_days)
+    dplyr::select(mv_start_date, mv_discontinued_date, icu_discharge_date, 
+                  death_date, hospital_discharge_date, icu_days, has_mv_before_icu)
 
 patient |> dplyr::filter(has_mv_before_icu == FALSE) |> nrow()
 patient |> dplyr::filter(has_mv_before_icu == FALSE) |> 
@@ -42,7 +43,7 @@ patient |> dplyr::filter(has_died == FALSE & is.na(icu_discharge_date)) |> nrow(
 patient |> dplyr::filter(is.na(death_date) & is.na(icu_discharge_date)) |> nrow()
 
 # to do:
-# 10 patients mit hospital discharge date obwohl has_died = true
+# 10 patients mit hospital discharge date obwohl has_died = true -> now 21
   # Solution:
   # Weird shit :D 
   # Filter these? 
@@ -337,3 +338,9 @@ xyplot(etm_fit)
 
 mvna_fit <- mvna(patient_long, state_names, trans_mat, NULL)
 xyplot(mvna_fit)
+
+##############################
+######## 20.07.2025 ##########
+##############################
+
+
