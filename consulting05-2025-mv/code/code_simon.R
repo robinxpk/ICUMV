@@ -1,8 +1,7 @@
 setwd("/home/icuanalyses")
 
-# test change
-
 patient = readRDS("consulting05-2025-mv/data/patient.Rds")
+patient_long_robin = readRDS("consulting05-2025-mv/data/patient_long.Rds") |> dplyr::select(study_id, time, event_type)
 
 # only select a small subset of columns for first model fitting
 patient = patient |> dplyr::select(
@@ -15,8 +14,7 @@ patient = patient |> dplyr::select(
     hospital_discharge_date,
     death_date,
     has_died,
-    #has_died_in_icu,
-    #has_died_icu_status,
+    has_died_in_icu,
     #sex,
     #age,
     #height,
@@ -25,6 +23,77 @@ patient = patient |> dplyr::select(
 )
 
 
+
+
+
+# -----+++++----- VERIFICATIONS -----+++++-----
+
+# --------------- (1) verify has_died is correctly set up ---------------
+# death date NA (i.e. didn't die), but has_died -> should be 0
+patient |> dplyr::filter(is.na(death_date), has_died) |> nrow()
+# death date exists (i.e. died), but has_died not TRUE -> should be 0
+patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
+# looks good
+# --------------- (1) verify has_died is correct ---------------
+
+
+
+# TODO: are all cases covered?
+# --------------- (2) verify has_died_in_icu is correctly set up ---------------
+# test definition of has_died_in_icu: death date exists (i.e. died), was not discharged from ICU
+patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow()
+patient |> dplyr::filter(has_died_in_icu) |> nrow()
+# TODO: is off by 3
+
+# death date exists, was not discharged from ICU, and has_died_in_icu, should be same as has_died_in_icu
+patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()
+patient |> dplyr::filter(has_died_in_icu) |> nrow()
+# TODO: is off by 25 -> why is this even a different number of "off" than the prior check???
+
+# death date exists, was discharged from ICU -> died after ICU, all good, can be anything >= 0 and <= all records
+patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date)) |> nrow()
+# looks good
+
+# death date NA (i.e. didn't die), was discharged from ICU -> alive patient, all good, can be anything >= 0 and <= all records
+patient |> dplyr::filter(is.na(death_date), !is.na(icu_discharge_date)) |> nrow()
+# looks good
+
+# death date NA, was not discharged from ICU -> censored case
+patient |> dplyr::filter(is.na(death_date), is.na(icu_discharge_date)) |> nrow()
+# TODO: these have probably been already detected by us??? hence the 0 cases?
+# --------------- (2) verify has_died_in_icu is correctly set up ---------------
+
+
+
+# --------------- (3) verify confusion matrix of has_died, has_died_in_icu is correct ---------------
+# only verify has_died + has_died_in_icu, as general set up has already been verified in (1) + (2)
+
+# didn't die, and didn't die in ICU -> should be same as didn't die
+patient |> dplyr::filter(!has_died, !has_died_in_icu) |> nrow()
+patient |> dplyr::filter(!has_died) |> nrow()
+# looks good
+
+# didn't die, but died in ICU -> should be 0
+patient |> dplyr::filter(!has_died, has_died_in_icu) |> nrow()
+# looks good
+
+# died, but didn't die in ICU -> should be same as died minus died in ICU
+patient |> dplyr::filter(has_died, !has_died_in_icu) |> nrow()
+(patient |> dplyr::filter(has_died) |> nrow()) - (patient |> dplyr::filter(has_died_in_icu) |> nrow())
+# looks good
+
+# died, and died in ICU -> should be same as died in ICU
+patient |> dplyr::filter(has_died, has_died_in_icu) |> nrow()
+patient |> dplyr::filter(has_died_in_icu) |> nrow()
+# looks good
+# --------------- (3) verify confusion matrix of has_died, has_died_in_icu is correct ---------------
+
+
+
+
+
+
+# TODO: make anew + then compare to Robin's long format data
 # create long format
 patient_long = patient |> dplyr::mutate(
     # copy this as reference as t0 time
