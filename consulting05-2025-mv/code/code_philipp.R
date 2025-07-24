@@ -461,25 +461,75 @@ transitions <- map_dfr(patient_transitions, function(df) {
 })
 
 
-
-
-### check this again, code above changed !!!
 # no missing values
 sapply(transitions, anyNA)
 
-# 3969 transitions with same start and stop, all to hospital_discharge correctly start from icu_discharge
+# 3724 transitions with same start and stop, all to hospital_discharge correctly start from icu_discharge
 transitions |> dplyr::filter(tstart == tstop) |> nrow()
-transitions |> dplyr::filter(tstart == tstop, to == "hospital_discharge") |> nrow()
-transitions |> dplyr::filter(tstart == tstop, to == "hospital_discharge", from == "icu_discharge") |> nrow()
+#transitions |> dplyr::filter(tstart == tstop, to == "hospital_discharge") |> nrow()
+#transitions |> dplyr::filter(tstart == tstop, to == "hospital_discharge", from == "icu_discharge") |> nrow()
 
-# if transition to hospital_discharge add 0.1 to tstop
+# if transition to hospital_discharge add 0.04 (roughly one hour) to tstop
 # to do: discuss this!!
-transitions <- transitions |> mutate(tstop = case_when(
-  tstart == tstop & to == "hospital_discharge" ~ tstop + 0.1,
-  TRUE ~ tstop
-))
-# 2385 left, no more to hospital_discharge
-transitions |> dplyr::filter(tstart == tstop) |> nrow()
-transitions |> dplyr::filter(tstart == tstop & to == "hospital_discharge") |> nrow()
-transitions |> dplyr::filter(tstart == tstop & to == "icu_discharge") |> nrow()
+#transitions <- transitions |> mutate(tstop = case_when(
+#  tstart == tstop & to == "hospital_discharge" ~ tstop + 0.04,
+#  TRUE ~ tstop
+#))
 
+# 2384 left, no more to hospital_discharge
+#transitions |> dplyr::filter(tstart == tstop) |> nrow()
+#transitions |> dplyr::filter(tstart == tstop & to == "hospital_discharge") |> nrow()
+#transitions |> dplyr::filter(tstart == tstop & to == "icu_discharge") |> nrow()
+
+# check if people immediately stopped mv -> 7 removed
+transitions |> dplyr::filter(tstop == 0 & to == "icu_no_mv") 
+ids_nomv <- transitions |> dplyr::filter(tstop == 0 & to == "icu_no_mv") |> 
+  dplyr::pull(id) |> unique()
+transitions <- transitions |> dplyr::filter(!(id %in% ids_nomv))
+
+
+# fix transitions with tstart = tstop
+fix_zero_length_transitions <- function(data, adjustment = 0.04) {
+  data |>
+    # split the dataset by id
+    dplyr::group_by(id) |>
+    dplyr::group_split() |>
+    purrr::map_dfr(function(df) {
+      # continue until there are no zero-length transitions
+      while (any(df$tstart == df$tstop)) {
+        i <- which(df$tstart == df$tstop)[1]  # take the first zero-length transition
+
+        # case 1: transition to death -> delete transition and change previous transition to death
+        if (df$to[i] == "death") {
+          if (i == 1) {
+            # can't merge backwards if it's the first transition —> drop it
+            df <- df[-i, ]
+          } else {
+            # merge death into previous row
+            df$to[i - 1] <- "death"
+            df$transition[i - 1] <- paste0(df$from[i - 1], "->death")
+            df$status[i - 1] <- df$status[i]           # Use status from removed death row
+            df$tstop[i - 1] <- df$tstop[i]             # Extend previous row to this time
+            df <- df[-i, ]                             # Remove the now redundant death row
+          }
+        } else {
+          # case 2: transition to anything else
+          # extend tstop by adjustment (0.04)
+          df$tstop[i] <- df$tstop[i] + adjustment
+
+          # for all following rows, shift their tstart and tstop forward by 0.04  !! to do: check if we should also shift tstop of following events!!
+          if (i < nrow(df)) {
+            df[(i + 1):nrow(df), c("tstart", "tstop")] <-
+              df[(i + 1):nrow(df), c("tstart", "tstop")] + adjustment
+          }
+        }
+      }
+      df
+    }) |>
+    dplyr::ungroup()
+}
+
+transitions <- fix_zero_length_transitions(transitions)
+
+# no more rows with tstart = tstop
+transitions |> dplyr::filter(tstart == tstop) |> nrow()
