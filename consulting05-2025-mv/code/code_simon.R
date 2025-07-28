@@ -36,7 +36,7 @@ patient |> dplyr::filter(is.na(death_date), has_died) |> nrow()
 # death date exists (i.e. died), but has_died not TRUE -> should be 0
 patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
 # looks good
-# --------------- (1) verify has_died is correct ---------------
+# --------------- (1) verify has_died is correctly set up ---------------
 
 
 
@@ -46,17 +46,22 @@ patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
 patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow()
 patient |> dplyr::filter(has_died_in_icu) |> nrow()
 # TODO: is off by 3
+test_1 = patient |> dplyr::filter((!is.na(death_date) & is.na(icu_discharge_date)), !has_died_in_icu)
 
 # text-book-definition of has_died_in_icu, test now in direct conjunction with has_died_in_icu
 # death date exists, was not discharged from ICU, and has_died_in_icu, should be same as has_died_in_icu
 patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 patient |> dplyr::filter(has_died_in_icu) |> nrow()
 # TODO: is off by 25 -> why is this even a different number of "off" than the prior check???
+test_2 = patient |> dplyr::filter(has_died_in_icu, !(!is.na(death_date) & is.na(icu_discharge_date) & has_died_in_icu))
+# icu_days ranging from 5.2 to 50.5, strange...
+
 
 # died in hospital
 # death date exists, was discharged from ICU, and has_died_in_icu -> should be 0
 patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 # TODO: is off by 25
+test_3 = patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu)
 
 # censored case, never died, never discharged from ICU
 # death date NA, icu_discharge_date NA, and has_died_in_icu -> should be 0
