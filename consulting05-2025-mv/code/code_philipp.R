@@ -567,3 +567,15 @@ ids_badtrans <- transitions |> dplyr::filter(from == "icu_mv" & to == "icu_disch
 ids_badtrans <- transitions |> dplyr::filter(from == "icu_no_mv" & to == "hospital_discharge") |> pull(id) |> unique() |> vctrs::vec_c(ids_badtrans) |> unique()
 transitions <- transitions |> dplyr::filter(!(id %in% ids_badtrans))
 
+### minor changes to calculate nelson aalen and aalen johansen estimator ###
+transitions_etm <- transitions |> mutate(
+  to = ifelse(status == 0, "cens", as.character(to))
+  , from = as.character(from)) |> rename(entry = tstart, exit = tstop) |> select(-c(transition))
+
+# nelson aalen
+nelaal <- mvna(transitions_etm, state_names, trans_mat, "cens")
+xyplot(nelaal)
+
+# aalen johansen
+aj <- etm(transitions_etm, state_names, trans_mat, "cens", s = 0)
+xyplot(aj)
