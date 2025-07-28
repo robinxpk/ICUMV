@@ -533,3 +533,37 @@ transitions <- fix_zero_length_transitions(transitions)
 
 # no more rows with tstart = tstop
 transitions |> dplyr::filter(tstart == tstop) |> nrow()
+
+### build transition matrix ###
+state_names <- c("icu_no_mv", "icu_mv", "death", "icu_discharge", "hospital_discharge")
+
+trans_mat <- matrix(FALSE, nrow = 5, ncol = 5,
+                    dimnames = list(state_names, state_names))
+
+# allow transitions
+trans_mat["icu_no_mv", "icu_mv"] <- TRUE
+trans_mat["icu_no_mv", "death"] <- TRUE
+trans_mat["icu_no_mv", "icu_discharge"] <- TRUE
+trans_mat["icu_mv", "icu_no_mv"] <- TRUE
+trans_mat["icu_mv", "death"] <- TRUE
+trans_mat["icu_discharge", "death"] <- TRUE
+trans_mat["icu_discharge", "hospital_discharge"] <- TRUE
+trans_mat
+
+
+# check for transitions that should not be allowed
+transitions |> dplyr::filter(from == "icu_mv" & to == "icu_discharge") |> nrow() # 202
+transitions |> dplyr::filter(from == "icu_mv" & to == "hospital_discharge") |> nrow() # 0
+transitions |> dplyr::filter(from == "icu_no_mv" & to == "hospital_discharge") |> nrow() # 2
+transitions |> dplyr::filter(from == "death") |> nrow() # 0
+transitions |> dplyr::filter(from == "hospital_discharge") |> nrow() # 0
+transitions |> dplyr::filter(from == "icu_discharge" & to == "icu_mv") |> nrow() # 0
+transitions |> dplyr::filter(from == "icu_discharge" & to == "icu_no_mv") |> nrow() # 0
+transitions |> dplyr::filter(from == to) |> nrow() # 0
+
+# for now: remove these patients
+# to do: !!! come back to this and discuss with team !!!
+ids_badtrans <- transitions |> dplyr::filter(from == "icu_mv" & to == "icu_discharge") |> pull(id) |> unique()
+ids_badtrans <- transitions |> dplyr::filter(from == "icu_no_mv" & to == "hospital_discharge") |> pull(id) |> unique() |> vctrs::vec_c(ids_badtrans) |> unique()
+transitions <- transitions |> dplyr::filter(!(id %in% ids_badtrans))
+
