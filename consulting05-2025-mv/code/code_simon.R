@@ -15,6 +15,7 @@ patient = patient |> dplyr::select(
     death_date,
     has_died,
     has_died_in_icu,
+    icu_days,
     #sex,
     #age,
     #height,
@@ -45,8 +46,11 @@ patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
 # death date exists (i.e. died), was not discharged from ICU
 patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow()
 patient |> dplyr::filter(has_died_in_icu) |> nrow()
-# TODO: is off by 3
+# nrows are off by 3
 test_1 = patient |> dplyr::filter((!is.na(death_date) & is.na(icu_discharge_date)), !has_died_in_icu)
+# contains 28 rows, i.e. some overlap between the previous two lines' contents
+# only contains patients with icu_days > 60 -> censorings -> this is fine
+# looks good
 
 # text-book-definition of has_died_in_icu, test now in direct conjunction with has_died_in_icu
 # death date exists, was not discharged from ICU, and has_died_in_icu, should be same as has_died_in_icu
