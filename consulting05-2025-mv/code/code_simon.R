@@ -44,21 +44,26 @@ patient |> dplyr::filter(!is.na(death_date), !has_died) |> nrow()
 # --------------- (2) verify has_died_in_icu is correctly set up ---------------
 # text-book-definition of has_died_in_icu
 # death date exists (i.e. died), was not discharged from ICU
-patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow()
-patient |> dplyr::filter(has_died_in_icu) |> nrow()
-# nrows are off by 3
-test_1 = patient |> dplyr::filter((!is.na(death_date) & is.na(icu_discharge_date)), !has_died_in_icu)
+patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow()                           # A
+patient |> dplyr::filter(has_died_in_icu) |> nrow()                                                         # B
+# nrows are off by 3 -> investigate A \ B
+test_1 = patient |> dplyr::filter((!is.na(death_date) & is.na(icu_discharge_date)), !has_died_in_icu)       # A \ B
+View(test_1)
 # contains 28 rows, i.e. some overlap between the previous two lines' contents
 # only contains patients with icu_days > 60 -> censorings -> this is fine
 # looks good
 
 # text-book-definition of has_died_in_icu, test now in direct conjunction with has_died_in_icu
 # death date exists, was not discharged from ICU, and has_died_in_icu, should be same as has_died_in_icu
-patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()
-patient |> dplyr::filter(has_died_in_icu) |> nrow()
-# TODO: is off by 25 -> why is this even a different number of "off" than the prior check???
-test_2 = patient |> dplyr::filter(has_died_in_icu, !(!is.na(death_date) & is.na(icu_discharge_date) & has_died_in_icu))
-# icu_days ranging from 5.2 to 50.5, strange...
+patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()                          # A
+patient |> dplyr::filter(has_died_in_icu) |> nrow()                                                                         # B
+# is off by 25 -> investigate B \ A
+test_2 = patient |> dplyr::filter(has_died_in_icu, !(!is.na(death_date) & is.na(icu_discharge_date) & has_died_in_icu))     # B \ A
+View(test_2)
+# icu_days ranging from 5.2 to 50.5, which initially looks strange
+# but turns out that for all instances in test_2 icu_discharge_date == death_date
+# looks good
+# -> but should probably be changed to be consistent with the other has_died_in_icu cases, where icu_discharge_date is NA, TODO: discuss
 
 
 # died in hospital
