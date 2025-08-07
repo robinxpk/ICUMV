@@ -75,6 +75,8 @@ View(test_3)
 # same as (2) test_2, TODO: discuss whether to resolve this to make consistent
 # looks good
 
+# TODO: after resolving the inconsistency detected in (2) test_2 and test_3, run the below again to see if those are still 0, as they rely on NAs in icu_discharge_date
+
 # censored case, never died, never discharged from ICU
 # death date NA, icu_discharge_date NA, and has_died_in_icu -> should be 0
 patient |> dplyr::filter(is.na(death_date), is.na(icu_discharge_date), has_died_in_icu) |> nrow()
