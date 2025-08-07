@@ -71,6 +71,9 @@ View(test_2)
 patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 # TODO: is off by 25
 test_3 = patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu)
+View(test_3)
+# same as (2) test_2, TODO: discuss whether to resolve this to make consistent
+# looks good
 
 # censored case, never died, never discharged from ICU
 # death date NA, icu_discharge_date NA, and has_died_in_icu -> should be 0
