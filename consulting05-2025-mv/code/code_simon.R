@@ -63,8 +63,8 @@ View(test_2)
 # icu_days ranging from 5.2 to 50.5, which initially looks strange
 # but turns out that for all instances in test_2 icu_discharge_date == death_date
 # looks good
-# -> but should probably be changed to be consistent with the other has_died_in_icu cases, where icu_discharge_date is NA, TODO: discuss
-
+# TODO: discuss whether to make this consistent with the other has_died_in_icu cases, where icu_discharge_date is NA
+#       alternatively, if we're only using icu_days in our models, this shouldn't be an issue
 
 # died in hospital
 # death date exists, was discharged from ICU, and has_died_in_icu -> should be 0
@@ -75,7 +75,7 @@ View(test_3)
 # same as (2) test_2, TODO: discuss whether to resolve this to make consistent
 # looks good
 
-# TODO: after resolving the inconsistency detected in (2) test_2 and test_3, run the below again to see if those are still 0, as they rely on NAs in icu_discharge_date
+# TODO: if resolving the inconsistency detected in (2) test_2 and test_3, run the below again to see if those are still 0, as they rely on NAs in icu_discharge_date
 
 # censored case, never died, never discharged from ICU
 # death date NA, icu_discharge_date NA, and has_died_in_icu -> should be 0
