@@ -346,6 +346,13 @@ load_data = function(){
     NAs_in_our_booleans = (patient |> dplyr::select(contains("has"), -contains("orig_")) |> dplyr::filter(dplyr::if_all(everything(), ~is.na(.))) |> nrow()) != 0
     assertthat::assert_that(!NAs_in_our_booleans, msg = "Some of the booleans we created are NA")
 
+    # TODO: assert, dass has_died_in_icu entweder
+    #       - immer mit icu_discharge_date == NA und nur death_date != NA ist oder
+    #       - immer mit icu_discharge_date == death_date ist
+    #       -> ersteres wäre semantisch intuitiver + im einklang mit der transition matrix in der docx
+    #       aktuell inconsistent: manchmal ist has_died_in_icu mit na(icu_discharge_date), manchmal mit icu_discharge_date == death_date
+    #       siehe code_simon/verifications.R (2) test_2, test_3
+
     # Finally, add time columns for the journey of a patient:
     # Course of a patient is fully described by:
         # 1) Hospital admission date: Date when we start recording his journey
