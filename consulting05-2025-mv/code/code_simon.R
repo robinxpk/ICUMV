@@ -48,7 +48,6 @@ patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date)) |> nrow(
 patient |> dplyr::filter(has_died_in_icu) |> nrow()                                                         # B
 # nrows are off by 3 -> investigate A \ B
 test_1 = patient |> dplyr::filter((!is.na(death_date) & is.na(icu_discharge_date)), !has_died_in_icu)       # A \ B
-View(test_1)
 # contains 28 rows, i.e. some overlap between the previous two lines' contents
 # only contains patients with icu_days > 60 -> censorings -> this is fine
 # looks good
@@ -59,7 +58,6 @@ patient |> dplyr::filter(!is.na(death_date), is.na(icu_discharge_date), has_died
 patient |> dplyr::filter(has_died_in_icu) |> nrow()                                                                         # B
 # is off by 25 -> investigate B \ A
 test_2 = patient |> dplyr::filter(has_died_in_icu, !(!is.na(death_date) & is.na(icu_discharge_date) & has_died_in_icu))     # B \ A
-View(test_2)
 # icu_days ranging from 5.2 to 50.5, which initially looks strange
 # but turns out that for all instances in test_2 icu_discharge_date == death_date
 # looks good
@@ -71,7 +69,6 @@ View(test_2)
 patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu) |> nrow()
 # TODO: is off by 25
 test_3 = patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu)
-View(test_3)
 # same as (2) test_2, TODO: discuss whether to resolve this to make consistent
 # looks good
 
