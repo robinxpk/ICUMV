@@ -25,7 +25,7 @@ patient = patient |> dplyr::select(
 
 
 
-# TODO: make anew + then compare to Robin's long format data
+# TODO: compare to Robin's long format data
 # create long format
 patient_long = patient |> dplyr::mutate(
     # copy this as reference as t0 time
@@ -75,26 +75,25 @@ patient_long_mvna = patient_long |> dplyr::rename(id = combined_id, time = t_sec
 
 state.names = sort(unique(patient_long_mvna[['to']]))
 # TODO: verify transition matrix -> is it necessary to set diagonal to TRUE? exercise does not do that
-# TODO: this transition matrix does not exactly correspond to the state diagram in the docx provided (matrix is more granular) -> ok?
 tra = matrix(FALSE, length(state.names), length(state.names), dimnames = list(state.names, state.names))
 
 unique(patient_long_mvna[c('from', 'to')])
 
-tra["alive", "hospital"] = TRUE
-tra["hospital", "alive"] = TRUE
-tra["hospital", "death"] = TRUE
-tra["hospital", "icu"] = TRUE
-tra["icu", "death"] = TRUE
-tra["icu", "hospital"] = TRUE
-tra["icu", "mv"] = TRUE
-tra["mv", "death"] = TRUE
-tra["mv", "icu"] = TRUE
+tra["alive", "mv_no"] = TRUE
+#tra["alive", "mv_yes"] = TRUE  # not in data, but legal transition
+tra["mv_no", "alive"] = TRUE
+tra["mv_no", "death"] = TRUE
+tra["mv_no", "mv_yes"] = TRUE
+#tra["mv_yes", "death"] = TRUE    # not in data, but legal transition
+tra["mv_yes", "mv_no"] = TRUE
 
-# TODO: remove
-tra["alive", "death"] = TRUE
-# TODO: handle alive->death transition in data, cf. patient_long |> dplyr::filter(from == 'alive', to == 'death')
-# this happens (e.g. for combined_id "200713304") e.g. if patient dies during MV but the data records an icu_discharge + hospital_discharge, and shortly after a death date, but no mv_discontinued_date
-# then my heuristic for creating the long format data fails
+tra["alive", "death"] = TRUE  # TODO: remove
+# TODO: handle alive->death transition in data, cf. alive_to_death_ids
+# happens if !is.na(icu_discharge_date) and !is.na(death_date)
+#   can be legal (if death long after icu discharge, where we don't care about it anymore)
+#   or admin error (where death_date ~== icu_discharge_date, in which case we do care and should set icu_discharge_date NA)
+alive_to_death_ids = patient_long |> dplyr::filter(from == 'alive', to == 'death') |> dplyr::select(combined_id)
+alive_to_death = patient |> dplyr::filter(!is.na(icu_discharge_date), !is.na(death_date))
 
 mvna::mvna(
     data = patient_long_mvna,
