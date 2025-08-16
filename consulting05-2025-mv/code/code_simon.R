@@ -60,16 +60,15 @@ patient |> dplyr::filter(has_died_in_icu) |> nrow()                             
 test_2 = patient |> dplyr::filter(has_died_in_icu, !(!is.na(death_date) & is.na(icu_discharge_date) & has_died_in_icu))     # B \ A
 # icu_days ranging from 5.2 to 50.5, which initially looks strange
 # but turns out that for all instances in test_2 icu_discharge_date == death_date
+# -> we decided to make this consistent in load_data.R + test it with an assert check at the end
 # looks good
-# TODO: discuss whether to make this consistent with the other has_died_in_icu cases, where icu_discharge_date is NA
-#       alternatively, if we're only using icu_days in our models, this shouldn't be an issue
 
 # died in hospital
 # death date exists, was discharged from ICU, and has_died_in_icu -> should be 0
 patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu) |> nrow()
-# TODO: is off by 25
+# is off by 25
 test_3 = patient |> dplyr::filter(!is.na(death_date), !is.na(icu_discharge_date), has_died_in_icu)
-# same as (2) test_2, TODO: discuss whether to resolve this to make consistent
+# same as (2) test_2
 # looks good
 
 # TODO: if resolving the inconsistency detected in (2) test_2 and test_3, run the below again to see if those are still 0, as they rely on NAs in icu_discharge_date
