@@ -335,6 +335,14 @@ load_data = function(){
     #         comment = paste0("events after hospital discharge")
     #     )
 
+    # Remove patients who never had mv
+    removed_patient = patient |> 
+        dplyr::filter(!has_mv) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded", 
+            comment = paste0("patient never had mv")
+        )
 
     # Remove patients we identified to have a reason for exclusion
     patient = patient |> 
@@ -528,6 +536,13 @@ load_data = function(){
             )
         ) |> nrow() == 0
     assertthat::assert_that(has_no_simultaneous_event_with_death, msg = "There are subjects with events at the same time as their time of death.")
+
+    # Check that only patients with mv are in the data set
+    has_only_patients_with_mv = (patient |> 
+        dplyr::filter(!has_mv) |> 
+        nrow()) == 0
+    assertthat::assert_that(has_only_patients_with_mv, msg = "There are patients without MV in the data set.")
+
 
     # TODO: Check that all events happen during the patient being in the hospital
     # patient |> 
