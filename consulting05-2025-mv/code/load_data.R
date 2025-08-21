@@ -91,14 +91,22 @@ load_data = function(){
         )
 
     # 5) Missing BMI
-    # TODO: Apply if necessary 
-    patient |> 
-        dplyr::filter(is.na(bmi))
+    removed_patient = patient |> 
+        dplyr::filter(is.na(bmi)) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "incomplete", 
+            comment = "missing bmi"
+        )
 
     # 6) Missing AII Score
-    # TODO: Apply if necessary
-    patient |> 
-        dplyr::filter(is.na(apache_score))
+    removed_patient = patient |> 
+        dplyr::filter(is.na(apache_score)) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "incomplete", 
+            comment = "missing apache score"
+        )
 
     # 7) Missing Sex (only 3 patient have missing sex. Just remove them.)
     removed_patient = patient |> 
@@ -227,7 +235,6 @@ load_data = function(){
     table(died = patient$has_died, died_in_icu = patient$has_died_in_icu)
 
     # Final cleaning or trafos
-    # TODO: Filter if necessary:
     patient |> 
     dplyr::filter(apache_score > 71) |> 
     add_to_be_removed(
@@ -246,40 +253,198 @@ load_data = function(){
 
     # Filter those who did not spend at least 4 days in icu
     removed_patient = patient |> 
-    dplyr::filter(icu_calender_days < mindays_icu) |> 
-    add_to_be_removed(
-        df_base = removed_patient, 
-        cause = "excluded", 
-        comment = paste0("number of days in icu below ", mindays_icu, " days")
-    )
+        dplyr::filter(icu_calender_days < mindays_icu) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded", 
+            comment = paste0("number of days in icu below ", mindays_icu, " days")
+        )
 
     # Filter those who died within the first 5 days of icu admission
     # i.e. Who died AND did not spend at least 5 days in icu
     removed_patient = patient |> 
-    dplyr::filter(has_died == TRUE) |> 
-    dplyr::filter(icu_calender_days < mindays_surv) |> 
-    add_to_be_removed(
-        df_base = removed_patient, 
-        cause = "excluded", 
-        comment = paste0("did not survive ", mindays_surv, " days in icu")
-    )
+        dplyr::filter(has_died == TRUE) |> 
+        dplyr::filter(icu_calender_days < mindays_surv) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded", 
+            comment = paste0("did not survive ", mindays_surv, " days in icu")
+        )
 
     # Filter under age patients (none)
-    patient |> 
-    dplyr::filter(age < 18)
+    removed_patient = patient |> 
+        dplyr::filter(age < 18) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded", 
+            comment = "under age patients"
+        )
+    
+    # Filter patients with events AFTER their death. These seem have some errorneous entries within their journey
+    removed_patient = patient |> 
+        dplyr::mutate(death = death_date) |> 
+        tidyr::pivot_longer(
+            cols = ends_with("date"),
+            names_to = "event_type",
+            values_to = "event_date"
+        ) |> 
+        dplyr::group_by(combined_id) |> 
+        dplyr::filter(event_date > death) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded", 
+            comment = paste0("events after death")
+        )
+    
+    # Filter patients with events BEFORE hospital admission
+    removed_patient = patient |> 
+        dplyr::mutate(admission = hospital_admission_date) |> 
+        tidyr::pivot_longer(
+            cols = ends_with("date"),
+            names_to = "event_type",
+            values_to = "event_date"
+        ) |> 
+        dplyr::group_by(combined_id) |> 
+        dplyr::filter(event_date < admission) |> 
+        dplyr::select(combined_id, admission, event_type, event_date) |> 
+        dplyr::ungroup() |> 
+        dplyr::summarise(.by = combined_id) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded", 
+            comment = paste0("events before hospital admission")
+        )
 
-    # Remove: 
-    # TODO: Out of interest: Check if there are duplicates in removed_patient i.e. multiple reasons for a patient to be removed. Curious.
+    # As long as hospital discharge not relevant, skip this filter:
+    # # Filter patients with events after hospital discharge
+    # removed_patient = patient |> 
+    #     dplyr::mutate(discharge = hospital_discharge_date) |> 
+    #     tidyr::pivot_longer(
+    #         cols = ends_with("date"),
+    #         names_to = "event_type",
+    #         values_to = "event_date"
+    #     ) |> 
+    #     dplyr::group_by(combined_id) |> 
+    #     dplyr::filter(event_date > discharge) |> 
+    #     dplyr::select(combined_id, discharge, event_type, event_date)  |> 
+    #     dplyr::ungroup() |> 
+    #     dplyr::summarise(.by = combined_id) |> 
+    #     add_to_be_removed(
+    #         df_base = removed_patient, 
+    #         cause = "excluded", 
+    #         comment = paste0("events after hospital discharge")
+    #     )
+
+
+    # Remove patients we identified to have a reason for exclusion
     patient = patient |> 
         dplyr::filter(!combined_id %in% removed_patient$combined_id) 
 
 
-    # TODO: 
-    # Ask Wolfgang regarding the following filters:
-        # Some have NA entries in has_mv_before_icu. That seems like incomplete data because has_mv_before_icu is boolean and either TRUE or FALSE 
-        # --> Ask Wolfgang if we should keep them and if we keep them, what date to assume for mv_start_date
-    patient = patient |> dplyr::filter(!is.na(has_mv_before_icu))
 
+
+    # TODO: Would be nice to put this into an extra function. Looks messy
+    # --- INTO FUNC START
+    # Set every date to NA that is exactly the same as the death date
+    # Death is an absolute state and there should not be any other event taking place at this time. 
+    # Thereby, cases like mv -> no_mv AND death simplify to no mv -> death which makes more sense
+    entries_to_na_long = patient |> 
+        dplyr::rename(death = death_date) |> 
+        tidyr::pivot_longer(
+            cols = ends_with("date"),
+            names_to = "event",
+            values_to = "event_date"
+        ) |>
+        dplyr::filter(event != "end_of_obs_date") |>  # This date was only used to identify censored observations
+        dplyr::rename(death_date = death) |> 
+        dplyr::filter(event_date == death_date) |> 
+        dplyr::select(combined_id, death_date, event, event_date) 
+    # Quick summary:
+    # entires_to_na |> dplyr::summarise(.by = event_type, count = dplyr::n()) 
+
+    colnames_to_replace = entries_to_na_long |> 
+        dplyr::summarise(.by = event) |> unlist() |> unname()
+
+    # NOTE: To replace the corresponding ectires with NA, we do not use dplyr::rowwise(), we apply dplyr::join bc rowwise if often pretty inefficient
+    # entires_to_na contains the event and the date which takes place at the same time as death
+    # ONLY these are supposed to be replaced in the original data set. 
+    # This has to be considered when using tidyr::pivot_wider() because this function implicitly creates NAs by widening the long data
+    entries_to_na = entries_to_na_long |> 
+        dplyr::mutate(event_date = TRUE) |> # As flag for the join
+        dplyr::select(-death_date) |> 
+        tidyr::pivot_wider(
+            names_from = event, 
+            values_from = event_date,
+            values_fill = FALSE
+        ) 
+
+    
+    entries_with_na = entries_to_na |> 
+        dplyr::left_join(
+            patient |> dplyr::select(combined_id, colnames_to_replace), # Join with patient data set to get all date columns
+            by = "combined_id",
+            suffix = c("", "_lookup")
+        ) |> 
+        dplyr::mutate(
+            dplyr::across(
+                # Apply to all date columns of the entires_to_na df (!! These contain booleans! Either True --> Replace with NA or False --> keep original date)
+                .cols = dplyr::ends_with("_date"), 
+                .fns = ~ dplyr::if_else(.x, lubridate::NA_Date_, get(paste0(dplyr::cur_column(), "_lookup"))) # look up current date value
+            )
+        ) 
+    
+    # ### Sanity check:
+    # # ONLY for those cases where entries_to_na is TRUE, the date values should be changed to NA
+    # # !! NOTE: Date values may be NA from before anyway
+    # temp_view = entries_with_na |> dplyr::left_join(entries_to_na, by = "combined_id", suffix = c("", "_cntrl")) 
+    # temp_view = temp_view |> dplyr::select(all_of(sort(names(temp_view)))) 
+    # temp_view |> View()
+    # # If _cntrl is True, then date must be NA and _lookup is non-NA
+    # # If _cntrl is False, then date must be identical to _lookup
+    # # Check cases, where this is violated:
+    # # Violation in ...
+    #     # ... discontinued date:
+    # temp_view |> 
+    #     dplyr::select(contains("mv")) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
+    #         !(mv_discontinued_date_cntrl & is.na(mv_discontinued_date) & !is.na(mv_discontinued_date_lookup))  
+    #     ) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is FALSE, then date must be identical to _lookup
+    #         !(!mv_discontinued_date_cntrl & mv_discontinued_date == mv_discontinued_date_lookup) 
+    #     )
+    #     # ... icu_discharge_date:
+    # temp_view |> 
+    #     dplyr::select(contains("icu")) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
+    #         !(icu_discharge_date_cntrl & is.na(icu_discharge_date) & !is.na(icu_discharge_date_lookup))  
+    #     ) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is FALSE, then date must be identical to _lookup
+    #         !(!icu_discharge_date_cntrl & icu_discharge_date == icu_discharge_date_lookup) 
+    #     )
+    #     # ...hospital_discharge_date:
+    # temp_view |> 
+    #     dplyr::select(contains("hospital")) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
+    #         !(hospital_discharge_date_cntrl & is.na(hospital_discharge_date) & !is.na(hospital_discharge_date_lookup))  
+    #     ) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is FALSE, then date must be identical to _lookup
+    #         !(!hospital_discharge_date_cntrl & hospital_discharge_date == hospital_discharge_date_lookup) 
+    #     )
+    # --- INTO FUNC END
+    
+    # Replace the date with NA where date is same as at death date
+    patient[patient$combined_id %in% entries_with_na$combined_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
+
+
+
+
+    # TODO: 
     # Think this is done by pammtools:
     # if death time is given and < 60 days, these are deaths, cause will be set to 2
     # death time > 60 days will be administratively censored
@@ -296,12 +461,6 @@ load_data = function(){
     # in case there are further observations with time until event > 60
     # set time until event to 61, cause to 0, i.e. censored
 
-    # Think all the info is already in the data set:
-    # lol...
-
-
-    # TODO: 
-    # AssertCases: UNSERE Boolean sollten nie NA sein (alle has_Daten)
     # Asserts ---
     # Check that everyone has an icu_admission_date (i.e. everyone was in icu)
     NAs_in_icu_admission_date = (patient |> dplyr::filter(is.na(icu_admission_date)) |> nrow()) != 0
@@ -346,12 +505,39 @@ load_data = function(){
     NAs_in_our_booleans = (patient |> dplyr::select(contains("has"), -contains("orig_")) |> dplyr::filter(dplyr::if_all(everything(), ~is.na(.))) |> nrow()) != 0
     assertthat::assert_that(!NAs_in_our_booleans, msg = "Some of the booleans we created are NA")
 
-    # TODO: assert, dass has_died_in_icu entweder
-    #       - immer mit icu_discharge_date == NA und nur death_date != NA ist oder
-    #       - immer mit icu_discharge_date == death_date ist
-    #       -> ersteres wäre semantisch intuitiver + im einklang mit der transition matrix in der docx
-    #       aktuell inconsistent: manchmal ist has_died_in_icu mit na(icu_discharge_date), manchmal mit icu_discharge_date == death_date
-    #       siehe code_simon/verifications.R (2) test_2, test_3
+    # Check that no patient has an event after they died 
+    has_no_events_after_death = (patient |> 
+            dplyr::mutate(death = death_date) |> 
+            tidyr::pivot_longer(
+                cols = ends_with("date"),
+                names_to = "event_type",
+                values_to = "event_date"
+            ) |> 
+            dplyr::group_by(combined_id) |> 
+            dplyr::filter(event_date > death) |> 
+            nrow()) == 0
+    assertthat::assert_that(has_no_events_after_death, msg = "There are subjects with events after death.")
+
+    # Check that no patient has any event at the same time as their time of death
+    has_no_simultaneous_event_with_death = patient |> 
+        dplyr::select(combined_id, death = death_date, ends_with("_date"), -end_of_obs_date) |> 
+        dplyr::filter(
+            dplyr::if_any(
+                ends_with("_date"), 
+                ~ .x == death
+            )
+        ) |> nrow() == 0
+    assertthat::assert_that(has_no_simultaneous_event_with_death, msg = "There are subjects with events at the same time as their time of death.")
+
+    # TODO: Check that all events happen during the patient being in the hospital
+    # patient |> 
+    #         dplyr::select(combined_id, start= hospital_admission_date, end = hospital_discharge_date, ends_with("_date"), -end_of_obs_date) |> 
+    #         dplyr::filter(
+    #             dplyr::if_any(
+    #                 ends_with("_date"), 
+    #                 ~ .x >= start & .x <= end 
+    #             )
+    #         ) |> View() 
 
     # Finally, add time columns for the journey of a patient:
     # Course of a patient is fully described by:
