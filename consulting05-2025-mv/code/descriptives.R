@@ -52,4 +52,3 @@ ex_id = "2007_10008" # Died in icu, no MV
 plot_patient_journey(ex_id = ex_id)
 ex_id = "2007_10010" # Died in icu, with MV 
 plot_patient_journey(ex_id = ex_id)
-
