@@ -117,6 +117,16 @@ load_data = function(){
             comment = "missing gender"
         )
 
+
+    # 8) Remove impossible Apache Scores
+    removed_patient = patient |> 
+    dplyr::filter(apache_score > 71) |> 
+    add_to_be_removed(
+        df_base = removed_patient, 
+        cause = "unrealistic", 
+        comment = "ApachgeIIScore > 71"
+    )
+
     ### End Sanity Checks
 
     # Filter all patients to be removed:
@@ -169,14 +179,16 @@ load_data = function(){
                 censored ~ icu_admission_date + 61,
                 TRUE ~ NA
             ),
-            icu_days = as.numeric(difftime(end_of_obs_date, icu_admission_date, units = "days")),
+            icu_days_uncensored = as.numeric(difftime(end_of_obs_date, icu_admission_date, units = "days")),
+            icu_days = dplyr::if_else(icu_days_uncensored > 60, 61, icu_days_uncensored),
             icu_calender_days = floor(icu_days), 
             has_died = !is.na(death_date),
             has_died_in_icu = end_of_obs_event == "death",
             has_mv = dplyr::case_when(
                 # patient received mv if at least one of the dates mv_start_date or mv_discontinued_date is non-NA
                 # Else, patient did not receive it
-                is.na(mv_start_date) & is.na(mv_discontinued_date) ~ FALSE,
+                is.na(mv_start_date) & is.na(mv_discontinued_date) ~ FALSE, 
+                icu_admission_date == mv_discontinued_date ~ FALSE, # We are only interested in patients that were ventilated for at least some time while on icu
                 TRUE ~ TRUE 
             ),
             has_mv_before_icu = dplyr::case_when(
@@ -196,7 +208,6 @@ load_data = function(){
                 !is.na(mv_start_date) & is.na(mv_discontinued_date) ~ end_of_obs_date,
                 TRUE ~ NA
             ),
-
             mv_duration = dplyr::case_when(
                 # If neither date is NA, then mv_duration is time difference. Else, no mv took place and duration is 0
                 !is.na(mv_discontinued_date) & !is.na(mv_start_date) ~ as.numeric(difftime(mv_discontinued_date, mv_start_date, units = "days")),
@@ -234,14 +245,6 @@ load_data = function(){
     #check
     table(died = patient$has_died, died_in_icu = patient$has_died_in_icu)
 
-    # Final cleaning or trafos
-    patient |> 
-    dplyr::filter(apache_score > 71) |> 
-    add_to_be_removed(
-        df_base = removed_patient, 
-        cause = "unrealistic", 
-        comment = "ApachgeIIScore > 71"
-    )
 
     # Set parameters for exclusion
     # parameters regarding time scale of survival (days after ICU admission)
@@ -348,9 +351,6 @@ load_data = function(){
     patient = patient |> 
         dplyr::filter(!combined_id %in% removed_patient$combined_id) 
 
-
-
-
     # TODO: Would be nice to put this into an extra function. Looks messy
     # --- INTO FUNC START
     # Set every date to NA that is exactly the same as the death date
@@ -449,9 +449,6 @@ load_data = function(){
     # Replace the date with NA where date is same as at death date
     patient[patient$combined_id %in% entries_with_na$combined_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
 
-
-
-
     # TODO: 
     # Think this is done by pammtools:
     # if death time is given and < 60 days, these are deaths, cause will be set to 2
@@ -505,6 +502,10 @@ load_data = function(){
     NAs_in_mv_duration = (patient |> dplyr::filter(is.na(mv_duration)) |> nrow()) != 0
     assertthat::assert_that(!NAs_in_mv_duration, msg = "Check mv_duration is non-NA (either 0 or non-zero)")
 
+    # Check mv_duration is strictly positive (only include patients that were mechanically ventilated)
+    nonpositive_vals_in_mv_duration = (patient |> dplyr::filter(mv_duration <= 0) |> nrow()) != 0
+    assertthat::assert_that(!nonpositive_vals_in_mv_duration, msg = "Check mv_duration is > 0")
+
     # Check that everyone that is still alive on icu and not discharged yet, is censored
     is_censored_if_alive_and_not_discharged = (patient |> dplyr::filter(!has_died, is.na(icu_discharge_date), !censored) |> nrow()) == 0
     assertthat::assert_that(is_censored_if_alive_and_not_discharged, msg = "Check that everyone that is still alive on icu and not discharged yet, is censored")
@@ -542,6 +543,15 @@ load_data = function(){
         dplyr::filter(!has_mv) |> 
         nrow()) == 0
     assertthat::assert_that(has_only_patients_with_mv, msg = "There are patients without MV in the data set.")
+
+    # TODO
+    # Check that no icu_day is longer than 61
+
+    # Check that no mv_duration is longer than 61
+
+    # Check that everyone has mv_duration > 0, DONE, cf. Strg + F nach "nonpositive_vals_in_mv_duration" + "has_only_patients_with_mv"
+
+
 
 
     # TODO: Check that all events happen during the patient being in the hospital
