@@ -6,7 +6,7 @@ source("consulting05-2025-mv/code/models/function.R")
 
 # Variables
 refit_model = TRUE
-model_filename = "consulting05-2025-mv/code/models/initial_pam.RDS"
+model_filename = "consulting05-2025-mv/code/models/ps_pam.RDS"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
@@ -41,6 +41,7 @@ patient_transitions = patient_transitions |>
 ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
 # Thus, map factors to integers
 state_id <- c(icu_no_mv = 1, icu_with_mv = 2, icu_discharge = 3, death = 4)
+state_id_inv <- setNames(names(state_id), state_id) 
 ### --- TODO: Mit anderen die Zahlen klären
 patient_transitions = patient_transitions |> 
     tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
@@ -68,7 +69,7 @@ head(ped)
 
 if (refit_model) {
     pam = pammtools::pamm(
-        formula = ped_status ~ s(tend) + s(tend, by = transition) + transition + age + strata(sex) + mv_duration, 
+        formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex) + mv_duration, 
         data = ped
     )
     saveRDS(pam, file = model_filename)
@@ -79,6 +80,7 @@ summary(pam)
 # Visualization
 # Generate new data for plotting / prediction
 mv_dur_alpha = 0.25
+gender = "female" # gender: male, female, c(male, female)
 # NOTE: Viz separately for sex to reduce number of plots (for now, focus on males)
 ndf = pammtools::make_newdata(
         ped, 
@@ -86,17 +88,42 @@ ndf = pammtools::make_newdata(
         transition = unique(ped$transition),
         age = mean(ped$age),
         mv_duration = c(quantile(ped$mv_duration, prob = mv_dur_alpha), median(ped$mv_duration), quantile(ped$mv_duration, prob = 1 - mv_dur_alpha)),
-        sex = c("male")
+        sex = gender
     ) |> 
-    arrange(sex, mv_duration, transition, tend) 
+    dplyr::arrange(sex, mv_duration, transition, tend) 
 
 ndf_tp = ndf |> 
     dplyr::group_by(mv_duration, transition) |> 
     dplyr::arrange(mv_duration, transition, tend) |>
     pammtools::add_trans_prob(pam, ci = TRUE) 
 
-ggplot(ndf_tp |> dplyr::mutate(mv_duration = as.factor(mv_duration)), aes(x = tend)) + 
+ndf_tp |> 
+    dplyr::mutate(mv_duration = as.factor(mv_duration)) |> 
+    tidyr::separate(transition, into = c("from", "to"), sep = "->", remove = FALSE) |>
+    dplyr::mutate(
+        from_lab = state_id_inv[from],
+        to_lab   = state_id_inv[to],
+        transition_lab = paste(from_lab, "->", to_lab)
+    ) |> 
+    ggplot(aes(x = tend)) + 
     geom_line(aes(y = trans_prob, group = mv_duration, color = mv_duration)) + 
     geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, group = mv_duration, fill = mv_duration, color = mv_duration), xmin = 0, xmax = 61, alpha = 0.2, fill = "blue") +
-    facet_wrap(~transition, ncol = 3) 
+    facet_wrap(~transition_lab, ncol = 3) 
+
+# Checking if risk set is small towards the end to justify the wiggle in the plots
+ped |> 
+    dplyr::ungroup() |>
+    dplyr::summarise(
+        .by = c(tend, transition),
+        n = dplyr::n(),
+        cens = sum(ped_status == 0),
+        events = sum(ped_status == 1),
+        frac = events / n
+    ) 
+    # dplyr::filter(tend > 50) |> 
+    # ggplot(
+    #     aes(x = tend, y = frac)
+    # ) + 
+    # geom_line() + 
+    # facet_wrap(~transition, ncol = 3)
 
