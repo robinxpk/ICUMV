@@ -5,7 +5,7 @@ setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
 # Variables
-refit_model = TRUE
+refit_model = FALSE
 model_filename = "consulting05-2025-mv/code/models/ps_pam.RDS"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
@@ -79,8 +79,8 @@ summary(pam)
 
 # Visualization
 # Generate new data for plotting / prediction
-mv_dur_alpha = 0.25
-gender = "female" # gender: male, female, c(male, female)
+mv_dur_alpha = 0.025
+gender = "male" # gender: male, female, c(male, female)
 # NOTE: Viz separately for sex to reduce number of plots (for now, focus on males)
 ndf = pammtools::make_newdata(
         ped, 
@@ -95,7 +95,10 @@ ndf = pammtools::make_newdata(
 ndf_tp = ndf |> 
     dplyr::group_by(mv_duration, transition) |> 
     dplyr::arrange(mv_duration, transition, tend) |>
-    pammtools::add_trans_prob(pam, ci = TRUE) 
+    pammtools::add_trans_prob(
+        pam, 
+        #ci = TRUE
+    ) 
 
 ndf_tp |> 
     dplyr::mutate(mv_duration = as.factor(mv_duration)) |> 
@@ -107,12 +110,17 @@ ndf_tp |>
     ) |> 
     ggplot(aes(x = tend)) + 
     geom_line(aes(y = trans_prob, group = mv_duration, color = mv_duration)) + 
-    geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, group = mv_duration, fill = mv_duration, color = mv_duration), xmin = 0, xmax = 61, alpha = 0.2, fill = "blue") +
+    # geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, group = mv_duration, fill = mv_duration, color = mv_duration), xmin = 0, xmax = 61, alpha = 0.2, fill = "blue") +
     facet_wrap(~transition_lab, ncol = 3) 
 
 # Checking if risk set is small towards the end to justify the wiggle in the plots
 ped |> 
     dplyr::ungroup() |>
+    dplyr::filter(
+        mv_duration == quantile(ped$mv_duration, prob = mv_dur_alpha)
+        #mv_duration == median(ped$mv_duration)
+        #mv_duration == quantile(ped$mv_duration, prob = 1 - mv_dur_alpha)
+    ) |>
     dplyr::summarise(
         .by = c(tend, transition),
         n = dplyr::n(),
