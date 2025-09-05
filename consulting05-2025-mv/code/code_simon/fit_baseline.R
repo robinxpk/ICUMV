@@ -73,6 +73,42 @@ patient_long_mvna = patient_long |> dplyr::rename(id = combined_id, time = t_sec
 
 
 
+patient_long_robin = patient_long_robin |> dplyr::filter(
+    event_type != 'hospital_admission' & event_type != 'hospital_discharge'
+) |> dplyr::mutate(
+    to = dplyr::case_when(
+        event_type == "icu_admission" ~ "mv_no",
+        event_type == "mv_start" ~ "mv_yes",
+        event_type == "mv_discontinued" ~ "mv_no",
+        event_type == "icu_discharge" ~ "alive",
+        event_type == "death" ~ "death",
+    )
+) |> dplyr::select(
+    !event_type
+) |> dplyr::group_by(study_id) |> dplyr::mutate(
+    from = dplyr::lag(to, order_by=study_id),  # both group_by and order_by are necessary, cf. https://stackoverflow.com/a/29394538
+    from = dplyr::case_when(
+        is.na(from) ~ "alive",
+        TRUE ~ from,
+    )
+)
+patient_long_robin_mvna = patient_long_robin |> dplyr::rename(id = study_id) |> dplyr::select(c(id, from, to, time))
+patient_long_mvna = patient_long_robin_mvna
+
+
+
+# quick + dirty way of handling cases where two consecutive events have same time
+# TODO: remove + handle properly, this happens 13,375 times
+patient_long_mvna = patient_long_mvna |> dplyr::group_by(id) |> dplyr::mutate(
+    time_lag = dplyr::lag(time, order_by=id),  # both group_by and order_by are necessary, cf. https://stackoverflow.com/a/29394538
+    time = dplyr::case_when(
+        time == time_lag ~ time + 0.0001,
+        TRUE ~ time
+    )
+) |> dplyr::select(!time_lag)
+
+
+
 state.names = sort(unique(patient_long_mvna[['to']]))
 # TODO: verify transition matrix -> is it necessary to set diagonal to TRUE? exercise does not do that
 tra = matrix(FALSE, length(state.names), length(state.names), dimnames = list(state.names, state.names))
@@ -101,5 +137,11 @@ mvna::mvna(
     tra,
     cens.name = NULL  # TODO: handle censorings here or before?, cf. https://cran.r-project.org/web/packages/mvna/mvna.pdf#page=4
 )
-# error comes from cases where e.g. hospital admission == icu admission and/or icu admission == mv start
-# TODO: how to handle in data? just 1 second offset?
+# TODO: es gibt immer noch entry > exit errors
+
+patient_long_mvna |> 
+    dplyr::ungroup()|> 
+    dplyr::summarise(
+         count = dplyr::n(),
+        .by = c(id, time)
+    ) 
