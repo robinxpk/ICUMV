@@ -5,6 +5,7 @@
 
 libs = c(
     "remotes", # Install R packages from github
+    "pammtools", # For Piecewise exponential models
     "survival",
     "etm",
     "mvna",
