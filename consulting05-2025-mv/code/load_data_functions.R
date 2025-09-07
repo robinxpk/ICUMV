@@ -76,3 +76,101 @@ lookup_entries = function(entries, lookup_list){
         function(x) if (!is.null(x)) x else NA
     ) |> unlist() |> unname()
 }
+
+
+remove_timp_stamps_from_date_cols = function(
+    df, 
+    date_col_identifier = "_date",
+    debug = TRUE
+){
+    debug_compare_columns = function(df, df_init){
+        # Compare all non-touched columns are still identical
+        has_untouched_identical = all.equal(
+            current = df |> dplyr::select(!contains(date_col_identifier)), 
+            target = df_init |> dplyr::select(!contains(date_col_identifier))
+        )
+        assertthat::assert_that(has_untouched_identical)
+
+        # Check if touched columns are identical in terms of their date
+        has_touched_identical = all.equal(
+            current = df |> dplyr::select(contains(date_col_identifier)), 
+            target = df_init |> 
+                dplyr::select(contains(date_col_identifier)) |> 
+                dplyr::mutate(
+                    across(
+                        contains(date_col_identifier), 
+                        ~ as.Date(.x, format = "%Y-%M-%D")
+                    )
+                ),
+            check.attributes = FALSE # Use to not have all.equal compare attributes. These differ because different code used to identify the date
+        )
+        assertthat::assert_that(has_touched_identical)
+    }
+    # Accepts full data frame and uses the date_col_identifier to remove all time stamps from those columns
+    if (debug) df_init = df
+
+    # 1) Identify date columns
+    date_cols = df |> dplyr::select(contains(date_col_identifier)) |> names()
+    # # 2) Convert to Date class
+    df[, date_cols] = df|> 
+        dplyr::select(date_cols) |> 
+        dplyr::mutate(dplyr::across(
+            .cols = dplyr::everything(),
+            .fns = ~ as.Date(lubridate::date(.x))
+        )) 
+    
+    # Check if function worked properly
+    if (debug) debug_compare_columns(df, df_init)
+
+    return(df)
+}
+
+
+
+print_removed_patient_infomessage = function(
+    removed_patient,
+    write_log_file = TRUE,
+    data_dir = "consulting05-2025-mv/data/",
+    log_file_name = "log_removed_patient.log",
+    log_file_encoding = "UTF-8"
+){
+    msg = paste0(
+        "\n--- INFO on removed patients ---\n",
+        "In total, ", removed_patient |> dplyr::summarise(.by = combined_id) |> nrow(), " subjects have been removed.\n",
+        "\nConsider the following table for reasons why subjects have been removed.\n",
+        "NOTE: One patient may occure multiple times for different reasons\n"
+    )
+    write_log(msg = msg, open = "w", target_dir = data_dir, log_file_name = log_file_name, log_file_encoding  = log_file_encoding)
+
+    # Info on all removed patients by reason 
+    msg_df = removed_patient |> 
+        dplyr::summarise(
+            .by = c(cause, comment),
+            n = dplyr::n()
+        ) |> 
+        dplyr::arrange(cause, desc(n)) |> 
+        dplyr::select(cause, n, comment)
+    write_log(
+        target_dir = data_dir, log_file_name = log_file_name, log_file_encoding  = log_file_encoding,
+        msg = knitr::kable(msg_df, format = "simple")
+    )
+
+    # Check if there are any duplicates in removed patients
+    msg_df = removed_patient |> dplyr::summarise(.by = combined_id, count = dplyr::n()) |> dplyr::filter(count > 1) 
+    write_log(
+        target_dir = data_dir, log_file_name = log_file_name, log_file_encoding =  log_file_encoding,
+        msg = paste0("\nThere are ", nrow(msg_df), " patients that have multiple reasons to be removed.\n")
+    )
+
+    msg_df = msg_df |> dplyr::summarise(.by = count, n = dplyr::n()) |> dplyr::rename(number_of_reasons = count, subjects = n)
+    write_log(
+        target_dir = data_dir, log_file_name = log_file_name, log_file_encoding  = log_file_encoding,
+        msg = knitr::kable(msg_df, format = "simple")
+    )
+}
+
+write_log = function(msg, target_dir, log_file_name, log_file_encoding, open = "a"){
+    withr::with_connection(list(con = file(paste0(target_dir, log_file_name), open = open, encoding = log_file_encoding)), {
+      writeLines(as.character(msg), con)
+    }) 
+}

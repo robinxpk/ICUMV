@@ -1,12 +1,17 @@
-load_data = function(){
+load_data = function(
+    # Set parameters for exclusion
+    # parameters regarding time scale of survival (days after ICU admission)
+    mindays_surv  = 5, # minimal number of days after ICU admission survived
+    mindays_icu   = 4 # minimal number of days spent on ICU after ICU admission
+){
     # Libraries and references --- 
     library(ggplot2)
     source("consulting05-2025-mv/code/load_data_config.R")
     source("consulting05-2025-mv/code/load_data_functions.R")
 
-    lct <- Sys.getlocale("LC_TIME")
-    Sys.setlocale("LC_TIME", "C")
-    Sys.setlocale("LC_TIME", lct)
+    # lct <- Sys.getlocale("LC_TIME")
+    # Sys.setlocale("LC_TIME", "C")
+    # Sys.setlocale("LC_TIME", lct)
 
     ################################################## ICU ################################################## 
     # icu = haven::read_sas(paste0(sas_data_path, "icuinfo.sas7bdat"), encoding = sas_encoding) 
@@ -33,6 +38,9 @@ load_data = function(){
         encode_cols(encoding_triplets = patient_encoding_triplets)
     # In case you want to check csv file containing the encodings (which is more easily to read)
     # describe_variables(df = patient, df_name = "patient", output_file = "describe_patient.csv")
+
+    # Remove the time stamps from the date columns
+    patient = remove_timp_stamps_from_date_cols(patient)
 
     # Sanity Checks ---
     ## Patient - Data Set
@@ -129,20 +137,18 @@ load_data = function(){
 
     ### End Sanity Checks
 
-    # Filter all patients to be removed:
+    # FIRST Filter of all patients to reduce computational burden in following data setup
     patient = patient |> 
         dplyr::filter(!combined_id %in% removed_patient$combined_id) 
-    # Check if there are any duplicates in removed patients
-    removed_patient |> dplyr::summarise(.by = combined_id, count = dplyr::n()) |> dplyr::filter(count > 1)
 
     # Create own new variables
+    browser()
     patient = patient |> 
         dplyr::mutate(
-            # original icu days work pretty well to identify censored observations
             end_of_obs_event = as.factor(
                 dplyr::case_when(
-                    # Pretty much the same filter as above, but now note which event happend at the corresponding date:
-                        # Either end of observing due to icu discharge or death
+                    # A patient has either died, been discharged from the hospital 
+                    # Either end of observing due to icu discharge or death
                     !is.na(death_date) & !is.na(icu_discharge_date) ~ dplyr::case_when(
                         death_date <= icu_discharge_date ~ dplyr::if_else(
                             as.numeric(difftime(death_date, icu_admission_date, units = "days")) <= 60, "death", "censored"
@@ -232,29 +238,8 @@ load_data = function(){
     # dplyr::select(icu_admission_date, mv_start_date, icu_discharge_date, mv_discontinued_date, icu_calender_days, mv_duration) |> 
     # View()
 
-    # Check how many missing events exist, i.e. for how many ppl we neither have a date of icu discharge nor a time of death
-    patient |> 
-    dplyr::filter(is.na(death_date), is.na(icu_discharge_date)) |> 
-    nrow()
-    # --> We have 1163 observations where patient has neither been discharge nor died
-    # All of these cases are censored. 
-    patient |> 
-    dplyr::filter(is.na(death_date), is.na(icu_discharge_date), censored) |> 
-    nrow()
 
-    #check
-    table(died = patient$has_died, died_in_icu = patient$has_died_in_icu)
-
-
-    # Set parameters for exclusion
-    # parameters regarding time scale of survival (days after ICU admission)
-    mindays_surv  = 5 # minimal number of days after ICU admission survived
-    mindays_icu   = 4 # minimal number of days spent on ICU after ICU admission
-    ## apply following exclusion criteria
-    # - survival time shorter than 4 days or discharged alive from ICU within 4 days
-    # - patients that have not reached age of at least 18
-
-    # Filter those who did not spend at least 4 days in icu
+    # Filter those who did not spend at least mindays_icu days in icu
     removed_patient = patient |> 
         dplyr::filter(icu_calender_days < mindays_icu) |> 
         add_to_be_removed(
@@ -263,8 +248,8 @@ load_data = function(){
             comment = paste0("number of days in icu below ", mindays_icu, " days")
         )
 
-    # Filter those who died within the first 5 days of icu admission
-    # i.e. Who died AND did not spend at least 5 days in icu
+    # Filter those who died within the first mindays_surv days of icu admission
+    # i.e. Who died AND did not spend at least mindays_surv days in icu
     removed_patient = patient |> 
         dplyr::filter(has_died == TRUE) |> 
         dplyr::filter(icu_calender_days < mindays_surv) |> 
@@ -295,7 +280,7 @@ load_data = function(){
         dplyr::filter(event_date > death) |> 
         add_to_be_removed(
             df_base = removed_patient, 
-            cause = "excluded", 
+            cause = "inconsistent", 
             comment = paste0("events after death")
         )
     
@@ -314,12 +299,12 @@ load_data = function(){
         dplyr::summarise(.by = combined_id) |> 
         add_to_be_removed(
             df_base = removed_patient, 
-            cause = "excluded", 
+            cause = "inconsistent", 
             comment = paste0("events before hospital admission")
         )
 
-    # As long as hospital discharge not relevant, skip this filter:
-    # # Filter patients with events after hospital discharge
+    # TODO: 
+    # Filter patients that do not have all their events between hospital_admission_date and death / hospital_discharge / censoring
     # removed_patient = patient |> 
     #     dplyr::mutate(discharge = hospital_discharge_date) |> 
     #     tidyr::pivot_longer(
@@ -347,7 +332,7 @@ load_data = function(){
             comment = paste0("patient never had mv")
         )
 
-    # Remove patients we identified to have a reason for exclusion
+    # (SECOND TIME) Remove patients we identified to have a reason for exclusion
     patient = patient |> 
         dplyr::filter(!combined_id %in% removed_patient$combined_id) 
 
@@ -449,24 +434,43 @@ load_data = function(){
     # Replace the date with NA where date is same as at death date
     patient[patient$combined_id %in% entries_with_na$combined_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
 
-    # TODO: 
-    # Think this is done by pammtools:
-    # if death time is given and < 60 days, these are deaths, cause will be set to 2
-    # death time > 60 days will be administratively censored
-
-    # patient discharged from ICU before death are considered a competing risk for death
-    # the time until event is set to discharge time and cause to 1
-
-    # subjects where discharge time from icu is given but no information on death time
-    # time until event is set to discharge time, cause is set to 1
-
-    # remaining NAs are assumed to not have been discharged from ICU during the observation period
-    # time until discharge will be set to 61, cause will be set to 0, i.e. censoring
-
-    # in case there are further observations with time until event > 60
-    # set time until event to 61, cause to 0, i.e. censored
-
     # Asserts ---
+    # TODO: Move to assert section
+    # Check how many missing events exist, i.e. for how many ppl we neither have a date of icu discharge nor a time of death
+    patient |> 
+    dplyr::filter(is.na(death_date), is.na(icu_discharge_date)) |> 
+    nrow()
+    # --> We have 1127 observations where patient has neither been discharge nor died
+    # All of these cases are censored. 
+    patient |> 
+    dplyr::filter(is.na(death_date), is.na(icu_discharge_date), censored) |> 
+    nrow()
+
+    # TODO: Move to assert section
+    # Check: none who has died has not died_in_icu == TRUE
+    table(died = patient$has_died, died_in_icu = patient$has_died_in_icu)
+
+
+    # TODO
+    # Check that no icu_day is longer than 61
+
+    # TODO
+    # Check that no mv_duration is longer than 61
+
+    # TODO
+    # Check that everyone has mv_duration > 0, DONE, cf. Strg + F nach "nonpositive_vals_in_mv_duration" + "has_only_patients_with_mv"
+
+    # TODO: Check that all events happen during the patient being in the hospital
+    # patient |> 
+    #         dplyr::select(combined_id, start= hospital_admission_date, end = hospital_discharge_date, ends_with("_date"), -end_of_obs_date) |> 
+    #         dplyr::filter(
+    #             dplyr::if_any(
+    #                 ends_with("_date"), 
+    #                 ~ .x >= start & .x <= end 
+    #             )
+    #         ) |> View() 
+
+
     # Check that everyone has an icu_admission_date (i.e. everyone was in icu)
     NAs_in_icu_admission_date = (patient |> dplyr::filter(is.na(icu_admission_date)) |> nrow()) != 0
     assertthat::assert_that(!NAs_in_icu_admission_date, msg = "NAs in icu_admission_date")
@@ -544,25 +548,10 @@ load_data = function(){
         nrow()) == 0
     assertthat::assert_that(has_only_patients_with_mv, msg = "There are patients without MV in the data set.")
 
-    # TODO
-    # Check that no icu_day is longer than 61
-
-    # Check that no mv_duration is longer than 61
-
-    # Check that everyone has mv_duration > 0, DONE, cf. Strg + F nach "nonpositive_vals_in_mv_duration" + "has_only_patients_with_mv"
 
 
 
 
-    # TODO: Check that all events happen during the patient being in the hospital
-    # patient |> 
-    #         dplyr::select(combined_id, start= hospital_admission_date, end = hospital_discharge_date, ends_with("_date"), -end_of_obs_date) |> 
-    #         dplyr::filter(
-    #             dplyr::if_any(
-    #                 ends_with("_date"), 
-    #                 ~ .x >= start & .x <= end 
-    #             )
-    #         ) |> View() 
 
     # Finally, add time columns for the journey of a patient:
     # Course of a patient is fully described by:
@@ -629,6 +618,9 @@ load_data = function(){
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
     saveRDS(patient_long, file = "consulting05-2025-mv/data/patient_long.Rds")
     saveRDS(removed_patient, file = "consulting05-2025-mv/data/removed_patient.Rds")
-}
 
-load_data()
+
+    # Print Info message and how many and for what reason were deleted. 
+    # Also mention if someone fulfilled multiple filter reasons
+    print_removed_patient_infomessage(removed_patient)
+}
