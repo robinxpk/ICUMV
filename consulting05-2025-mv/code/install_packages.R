@@ -11,6 +11,8 @@ libs = c(
     "mvna",
     "tidyverse",
     "ggplot2",
+    "withr", # To securely open files and write content (used for logging)
+    "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital
     "languageserver" # Required for R extension
 )
@@ -18,3 +20,6 @@ install.packages(libs)
 
 # For plots:
 remotes::install_github("nx10/httpgd")
+# NOTE: If httpgd is not working (again), use browser plotting (i.e. https://www.rdocumentation.org/packages/httpgd/versions/1.2.0)
+    # 1) Run: httpdg::hgd() 
+    # 2) Copy Pasta / Click link to display plots in browser
