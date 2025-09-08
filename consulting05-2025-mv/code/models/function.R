@@ -2,33 +2,34 @@ create_model_df =  function(
     patient_long,
     absorbing_states = c("icu_discharge", "death"),
     state_mapping = list(
-        "icu_admission" = "icu_no_mv",
-        "mv_start" = "icu_with_mv",
-        "mv_discontinued" = "icu_no_mv",
-        "icu_discharge" = "icu_discharge",
+        "icu_admission" = "mv:no",
+        "mv_start" = "mv:yes",
+        "mv_discontinued" = "mv:no",
+        "icu_discharge" = "hospital",
+        "hospital_discharge" = "discharge",
         "death" = "death"
     )
 ){
     reduced_patient_long = patient_long |> 
         dplyr::group_by(study_id) |> 
-        # Create index after which no more events are considered as the absorbing event took place
-        dplyr::mutate(
-            index = dplyr::row_number(),
-            absorbing_index = get_absorbing_index(event_type, absorbing_states)
-        ) |> 
-        # Remove all rows that have the same event time as the absorbing states BUT are non-absorbing states
+        # # Create index after which no more events are considered as the absorbing event took place
+        # dplyr::mutate(
+        #     index = dplyr::row_number(),
+        #     absorbing_index = get_absorbing_index(event_type, absorbing_states)
+        # ) |> 
+        # # Remove all rows that have the same event time as the absorbing states BUT are non-absorbing states
         dplyr::filter(
-            # 1) Deal with instant transitions:
-            time != get_absorbing_time(event_type, time, absorbing_states) # Keep all rows that have different event times than the absorbing states
-            | event_type %in% absorbing_states, # Keep the absorbing states
-            # 2) Deal with events after absorbing states
-            #   NOTE: Put this into extra filter statement to ensure dplyr::row_number() is not being funny
-            index <= absorbing_index,
-            # 3) Remove hospital_admission:
+        #     # 1) Deal with instant transitions:
+        #     time != get_absorbing_time(event_type, time, absorbing_states) # Keep all rows that have different event times than the absorbing states
+        #     | event_type %in% absorbing_states, # Keep the absorbing states
+        #     # 2) Deal with events after absorbing states
+        #     #   NOTE: Put this into extra filter statement to ensure dplyr::row_number() is not being funny
+        #     index <= absorbing_index,
+        #     # 3) Remove hospital_admission:
             event_type != "hospital_admission"
         ) |> 
-        dplyr::ungroup() |> 
-        dplyr::select(-c(index, absorbing_index))
+        dplyr::ungroup() 
+        # dplyr::select(-c(index, absorbing_index))
     
 
     patient_transitions = reduced_patient_long |> 
@@ -42,7 +43,7 @@ create_model_df =  function(
             #     event_type == "mv_discontinued" ~ "icu_no_mv",
             #     TRUE ~ event_type
             # ),
-            state = get_state(event_type),# state_mapping[event_type][[1]],
+            state = get_state(event_type, state_mapping = state_mapping),# state_mapping[event_type][[1]],
             next_state = dplyr::lead(state),
             transition = paste0(state, " -> ", next_state)
         ) |> 
@@ -61,13 +62,7 @@ create_model_df =  function(
 
 get_state = function(
         event_type,
-        state_mapping = list(
-            "icu_admission" = "icu_no_mv",
-            "mv_start" = "icu_with_mv",
-            "mv_discontinued" = "icu_no_mv",
-            "icu_discharge" = "icu_discharge",
-            "death" = "death"
-        )
+        state_mapping 
     ){
     return(state_mapping[event_type] |> unlist() |> unname())
 }

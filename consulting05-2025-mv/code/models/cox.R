@@ -11,9 +11,6 @@ patient_transitions = patient_transitions |> dplyr::select(study_id, tstart, tst
 
 patient_transitions = patient_transitions |> dplyr::mutate(transition = as.factor(transition))
 
-# TODO: klären mit Wolfgang, wie mit diesen Cases umgegangen werden soll
-patient_transitions = patient_transitions |> dplyr::filter(tstart <= tstop)
-
 # cf. https://stats.stackexchange.com/questions/548018/multi-state-cox-models-different-formulas-for-different-transitions
 cph = coxph(
     formula = Surv(
@@ -33,4 +30,4 @@ sf = survfit(cph, newdata=patient_transitions)
 plot(sf)
 
 
-# Diagnostics
+# TODO: Diagnostics

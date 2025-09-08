@@ -8,28 +8,28 @@ source("consulting05-2025-mv/code/models/function.R")
 refit_model = TRUE
 draw_subsample = FALSE
 n_subsample = 1000
-model_filename = "consulting05-2025-mv/code/models/ps_pam.RDS"
+model_filename = "consulting05-2025-mv/code/models/dumps/ps_pam.RDS"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions = create_model_df(patient_long) |> 
-    dplyr::select(id = study_id, tstart, tstop, from = state, to = next_state, transition, age, sex, mv_duration) |> 
+    dplyr::select(id = study_id, tstart, tstop, from = state, to = next_state, transition, age, sex, mv_duration, censored) |> 
     dplyr::mutate(transition = as.factor(transition)) |>
     # Add censoring transition and a status flag
     dplyr::mutate(
         transition = dplyr::case_when(
-            tstop > 60 ~ 'cens',
+            censored & tstop >= 60 ~ 'cens',
             TRUE ~ transition
         ),
         status = dplyr::case_when(
             transition == 'cens' ~ 0,
             TRUE ~ 1
+        ),
+        to = dplyr::case_when(
+            transition == "cens" ~ "cens",
+            TRUE ~ to
         )
-    ) 
-
-# TODO: klären mit Wolfgang, wie mit diesen Cases umgegangen werden soll
-patient_transitions |> dplyr::filter(tstart > tstop) |> nrow()
-patient_transitions = patient_transitions |> dplyr::filter(tstart <= tstop)
+    )
 
 # Use pammtools to add counterfactual transitions for every id 
 patient_transitions = patient_transitions |>     
@@ -42,7 +42,8 @@ patient_transitions = patient_transitions |>
 # Internally, the package uses numbers for transitions, not the factor levels
 ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
 # Thus, map factors to integers
-state_id <- c(icu_no_mv = 1, icu_with_mv = 2, icu_discharge = 3, death = 4)
+states = unique(c(patient_transitions$from, patient_transitions$to)) 
+state_id = setNames(seq_along(states), states)
 state_id_inv <- setNames(names(state_id), state_id) 
 ### --- TODO: Mit anderen die Zahlen klären
 patient_transitions = patient_transitions |> 
@@ -62,10 +63,10 @@ if (draw_subsample){
 
 ped = pammtools::as_ped(
     data = patient_transitions,
-    formula = Surv(tstart, tstop, status) ~ age + sex + mv_duration, # The usual dot-notation does not work here. Not sure why
+    formula = Surv(tstart, tstop, status) ~ age + sex, # The usual dot-notation does not work here. Not sure why
     transition = "transition",
     id = "id",
-    cut = seq(from = 0, to = 61, by = 1)
+    cut = seq(from = 0, to = 60, by = 1)
 ) 
 ped$transition = factor(ped$transition, levels = unique(ped$transition))
 head(ped)

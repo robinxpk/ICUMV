@@ -20,7 +20,7 @@ patient_long = patient_long |> dplyr::mutate(
         event_type == 'icu_discharge' ~ 5,
         event_type == 'hospital_discharge' ~ 6,
         event_type == 'death' ~ 7,
-        TRUE ~ -1  # if any observation is negative, the logic breaks -> intended as there shouldn't be any cases in this line
+        TRUE ~ -1  # if any observation is negative, the logic breaks -> this is intended behaviour here, as there shouldn't be any cases in this line
     )
 )
 tsk_icu = TaskCompRisks$new(
