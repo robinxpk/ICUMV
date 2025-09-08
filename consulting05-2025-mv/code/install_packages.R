@@ -15,7 +15,8 @@ libs = c(
     "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital
     "languageserver", # Required for R extension
-    "mlr3", "mlr3learners", "mlr3viz" # ML packages
+    "mlr3", "mlr3learners", "mlr3viz", # ML packages
+    "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
 )
 install.packages(libs)
 
@@ -26,5 +27,5 @@ remotes::install_github("mlr-org/mlr3extralearners@*release")
 # For plots:
 remotes::install_github("nx10/httpgd")
 # NOTE: If httpgd is not working (again), use browser plotting (i.e. https://www.rdocumentation.org/packages/httpgd/versions/1.2.0)
-    # 1) Run: httpdg::hgd() 
+    # 1) Run: httpgd::hgd() 
     # 2) Copy Pasta / Click link to display plots in browser
