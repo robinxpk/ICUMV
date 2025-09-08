@@ -14,9 +14,14 @@ libs = c(
     "withr", # To securely open files and write content (used for logging)
     "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital
-    "languageserver" # Required for R extension
+    "languageserver", # Required for R extension
+    "mlr3", "mlr3learners", "mlr3viz" # ML packages
 )
 install.packages(libs)
+
+# need to be installed via GitHub as via install.packages clashes with installed R version
+remotes::install_github("mlr-org/mlr3proba@*release")
+remotes::install_github("mlr-org/mlr3extralearners@*release")
 
 # For plots:
 remotes::install_github("nx10/httpgd")
