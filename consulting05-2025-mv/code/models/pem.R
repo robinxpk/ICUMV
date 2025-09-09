@@ -42,7 +42,7 @@ patient_transitions = patient_transitions |>
 # Internally, the package uses numbers for transitions, not the factor levels
 ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
 # Thus, map factors to integers
-states = unique(c(patient_transitions$from, patient_transitions$to)) 
+states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
 state_id = setNames(seq_along(states), states)
 state_id_inv <- setNames(names(state_id), state_id) 
 ### --- TODO: Mit anderen die Zahlen klären
