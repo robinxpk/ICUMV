@@ -8,21 +8,45 @@ source("consulting05-2025-mv/code/models/function.R")
 patient = readRDS("consulting05-2025-mv/data/patient.Rds") 
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions = create_model_df(patient_long)
-patient_transitions = patient_transitions |> dplyr::select(study_id, tstart, tstop, transition, age, sex)
+patient_transitions = patient_transitions |> dplyr::mutate(
+    from = state,
+    to = next_state
+) |> dplyr::select(study_id, tstart, tstop, from, to, transition, age, sex)
 
 patient_transitions = patient_transitions |> dplyr::mutate(transition = as.factor(transition))
 
-# TODO: apparently AFT not possible for multi-state with survreg??
-flexsurvreg(Surv(tstop, transition) ~ 1, data = patient_transitions, dist = "weibull")
-flexsurvreg(Surv(tstart, tstop, transition) ~ 1, data = patient_transitions, dist = "weibull")
-aft = flexsurvreg(
-    formula = Surv(
-        time=tstart,
-        time2=tstop,
-        event=transition,
-        type='mstate'
-    ) ~ 1,
-    data = patient_transitions,
-    dist = 'weibull'
-)
+# flexsurvreg cannot simply fit a multi-state AFT model, we need to transform the data as multiple subsets, each containing
+# only one transition, based on that fit a single-state flexsurvreg model, and then use fmsm to fit the multi-state from
+# the list of single-state AFT models
 
+# create transition matrix
+# TODO: verify transition matrix "tra" for accuracy (currently there are still hospital values)
+states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
+tra = matrix(FALSE, length(states), length(states), dimnames = list(states, states))
+distinct_transitions = patient_transitions |> dplyr::distinct(from, to, transition)
+for (i in 1:nrow(distinct_transitions)) {
+    tra[distinct_transitions$from[i], distinct_transitions$to[i]] = TRUE
+}
+tra = ifelse(tra, 1, NA)  # transform transition matrix, mapping TRUE -> 1, FALSE -> NA, as fmsm requires
+
+# create list of single-state AFT models
+# TODO: ensure "cens" transitions / to-states are handled properly, currently if they were to occur, they would create a new model
+models = distinct_transitions |> purrr::pmap(function(from, to, transition) {
+    flexsurvreg(
+        Surv(tstart, tstop, transition_single_state) ~ 1,
+        data = patient_transitions |> dplyr::filter(from == from, to == to) |> dplyr::mutate(
+            transition_single_state = dplyr::case_when(
+                transition == transition ~ 1,
+                TRUE ~ 0
+            )
+        ),
+        dist = 'weibull'
+    )
+})
+
+# create multi-state AFT model
+aft_multi_state = rlang::inject(fmsm(!!!models, trans=tra))
+aft_multi_state
+
+# transition probabilities
+pmatrix.fs(aft_multi_state, trans = tra, t = seq(0, 60, 0.1))
