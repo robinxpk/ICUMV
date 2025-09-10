@@ -50,3 +50,10 @@ aft_multi_state
 
 # transition probabilities
 pmatrix.fs(aft_multi_state, trans = tra, t = seq(0, 60, 0.1))
+
+
+# plot survival curves
+# TODO: no real difference in graphs???
+for (name in names(aft_multi_state)) {
+    plot(aft_multi_state[[name]], ylab = "S(t)", xlab = "t (days)", main = name, las = 1)  # las = 1 for horizontal axis ticks
+}
