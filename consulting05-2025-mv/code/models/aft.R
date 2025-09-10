@@ -11,7 +11,7 @@ patient_transitions = create_model_df(patient_long)
 patient_transitions = patient_transitions |> dplyr::mutate(
     from = state,
     to = next_state
-) |> dplyr::select(study_id, tstart, tstop, from, to, transition, age, sex)
+) |> dplyr::select(study_id, tstart, tstop, from, to, transition, censored, age, sex)
 
 patient_transitions = patient_transitions |> dplyr::mutate(transition = as.factor(transition))
 
@@ -20,46 +20,49 @@ patient_transitions = patient_transitions |> dplyr::mutate(transition = as.facto
 # the list of single-state AFT models
 
 # create transition matrix
-# TODO: verify transition matrix "tra" for accuracy (currently there are still hospital values)
+# TODO: verify transition_matrix for accuracy (currently there are still hospital values)
 states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
-tra = matrix(FALSE, length(states), length(states), dimnames = list(states, states))
-distinct_transitions = patient_transitions |> dplyr::distinct(from, to, transition)
+transition_matrix = matrix(FALSE, length(states), length(states), dimnames = list(states, states))
+distinct_transitions = patient_transitions |> dplyr::distinct(from, to)
 for (i in 1:nrow(distinct_transitions)) {
-    tra[distinct_transitions$from[i], distinct_transitions$to[i]] = TRUE
+    transition_matrix[distinct_transitions$from[i], distinct_transitions$to[i]] = TRUE
 }
-tra = ifelse(tra, 1, NA)  # transform transition matrix, mapping TRUE -> 1, FALSE -> NA, as fmsm requires
+transition_matrix = ifelse(transition_matrix, 1, NA)  # transform transition matrix, mapping TRUE -> 1, FALSE -> NA, as fmsm requires
 
 # create list of single-state AFT models
 # TODO: ensure "cens" transitions / to-states are handled properly, currently if they were to occur, they would create a new model
-models = distinct_transitions |> purrr::pmap(function(from, to, transition) {
+models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoid conflicts with names in filter inside pmap clause
+    .from = from,
+    .to = to
+) |> purrr::pmap(function(.from, .to) {
     flexsurvreg(
         Surv(tstart, tstop, transition_single_state) ~ 1,
-        data = patient_transitions |> dplyr::filter(from == from, to == to) |> dplyr::mutate(
+        data = patient_transitions |> dplyr::filter(from == .from, to == .to) |> dplyr::mutate(
             transition_single_state = dplyr::case_when(
-                transition == transition ~ 1,
-                TRUE ~ 0
+                censored ~ 0,
+                TRUE ~ 1
             )
         ),
-        dist = 'weibull'
+        dist = 'weibull',
+        inits = c(1,123456)  # set some dummy seeds for now (likely not required as soon as formula or data changes) as otherwise the optimiser breaks...
     )
 })
 
+
 # create multi-state AFT model
-aft_multi_state = rlang::inject(fmsm(!!!models, trans=tra))
+aft_multi_state = rlang::inject(fmsm(!!!models, trans=transition_matrix))
 aft_multi_state
 
 # transition probabilities
-pmatrix.fs(aft_multi_state, trans = tra, t = seq(0, 60, 0.1))
+pmatrix.fs(aft_multi_state, trans = transition_matrix, t = seq(0, 60, 0.1))
 
 
 # plot survival curves
-# TODO: no real difference in graphs???
 for (name in names(aft_multi_state)) {
     plot(aft_multi_state[[name]], ylab = "S(t)", xlab = "t (days)", main = name, las = 1)  # las = 1 for horizontal axis ticks
 }
 
 # plot hazard rates
-# TODO: no real difference in graphs???
 for (name in names(aft_multi_state)) {
     plot(aft_multi_state[[name]], type="hazard", ylab = "h(t)", xlab = "t (days)", main = name, las = 1)  # las = 1 for horizontal axis ticks
 }
