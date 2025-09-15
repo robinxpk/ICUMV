@@ -36,9 +36,11 @@ models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoi
     .to = to
 ) |> purrr::pmap(function(.from, .to) {
     flexsurvreg(
-        Surv(tstart, tstop, transition_single_state) ~ 1,
+        # TODO: find out if this should instead use 'sojourn time', i.e. the time condition upon entering the state, currently this is the time since absolute origin
+        #       this would then instead be Surv(tstop - tstart, status_single_state)
+        Surv(tstart, tstop, status_single_state) ~ 1,
         data = patient_transitions |> dplyr::filter(from == .from, to == .to) |> dplyr::mutate(
-            transition_single_state = dplyr::case_when(
+            status_single_state = dplyr::case_when(
                 censored ~ 0,
                 TRUE ~ 1
             )

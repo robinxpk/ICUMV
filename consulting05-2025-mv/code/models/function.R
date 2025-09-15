@@ -76,3 +76,6 @@ get_absorbing_time = function(event_type, time, absorbing_states){
     return(time[absorbing_state_index])
 }
 
+
+# TODO: take from AFT + re-use for ML
+create_single_state_dataset = function(dataset_multi_state, .from, .to) {}
