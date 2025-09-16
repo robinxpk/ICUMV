@@ -121,6 +121,25 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
 
         .predict = function(task) {
             # TODO: continue here
+            learners_per_transition = self$model
+            print(learners_per_transition)
+
+            # idea: split the task by 'from-states', then use the respective models to compute the cif
+            #       use this later to compute the metrics (e.g. integrated Brier score) per 'from-state - to-state' transition
+
+            # return format of learner$predict()$cif for competing risk task: list of cif matrices
+            #       - list: 1 item per competing event (transition, all with same 'from-state')
+            #       - matrix: cif: rows = all individuals, columns = time points
+            #       -> also see below
+
+            # planned return format for multi-state task: list of list of cif matrices
+            #       - outer list: 1 item per 'from-state'
+            #       - inner list: 1 item per 'competing event', i.e. transition from that 'from-state'
+            #       - matrix: 'competing risk' cif, rows = all individuals of that 'from-state', columns = time points
+
+
+            return()
+            # old
             trans_mat = self$model$pstate
             trans_mat = trans_mat[, -1] # remove (s0) => prob of staying censored (state 0)
 
@@ -145,5 +164,26 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
 mlr3::mlr_learners$add("ms.wrap", LearnerMultiStateWrapper)
 
 
-lrn = lrn("ms.wrap")
-lrn$train(task_cr)
+learner = lrn("ms.wrap")
+learner$train(task_cr)
+
+learner$model
+
+predictions = learner$predict(task_cr)
+
+
+
+
+
+
+
+# competing risk cif return, cf. https://mlr3proba.mlr-org.com/reference/PredictionCompRisks.html#ref-examples
+task = tsk("pbc")
+learner = lrn("cmprsk.aalen")
+part = partition(task)
+p = learner$train(task, part$train)$predict(task, part$test)
+p
+
+names(p$cif)
+
+p$cif[["1"]][1:5,1:20]
