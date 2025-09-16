@@ -25,67 +25,38 @@ distinct_transitions = patient_transitions |> dplyr::distinct(from, to) |> dplyr
     .to = to
 )
 
-# TODO: same as in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur, they would create a new model
-tasks_icu = distinct_transitions |> purrr::pmap(function(.from, .to) {
-    TaskSurv$new(
-        paste('icu', .from, .to),
-        backend = patient_transitions |> dplyr::filter(from == .from, to == .to) |> dplyr::mutate(
-            status = dplyr::case_when(
-                censored ~ 0,
-                TRUE ~ 1
-            )
-        ),
-        # TODO: same as in AFT, find out if this should instead use 'sojourn time', i.e. the time condition upon entering the state, currently this is the time since absolute origin
-        #       this would then instead be tstop - tstart
-        #       -> competing risk should use tstart, tstop, cf. slideset 10, slide 12
-        #       -> multi state should use tstop-ststart, cf. slideset 14 slide 6
-        time = 'tstop',
-        event = 'status'
-    )
-})
-
-
-
-
-
-
-
-
 # create numerical transition column (necessary for competing risk task)
 transitions = sort(unique(c(patient_transitions$transition)))
 transition_id = setNames(seq_along(transitions), transitions)
 transition_id_inv <- setNames(names(transition_id), transition_id)
-patient_transitions = patient_transitions |> dplyr::mutate(
-    transition_num = dplyr::case_when(
-        censored ~ 0,
-        TRUE ~ transition_id[transition]
-    )
-)
+patient_transitions = patient_transitions |> dplyr::mutate(transition_num = transition_id[transition])
 
 # use competing risk task for multi-state wrapper model, should work perfectly fine as it allows multiple events
 # instead creating a custom multi-state task to internally separate tasks into per-transition single-state survival tasks
 #   would be too much effort when the separation can also be done inside the multi-state learning wrapper with
 #   less effort and minimal computational overhead for our use-case
-tsk_cmpr_icu = TaskCompRisks$new(
+task_cr = TaskCompRisks$new(
     'icu',
     backend = patient_transitions,
     # TODO: same as in AFT, find out if this should instead use 'sojourn time', i.e. the time condition upon entering the state, currently this is the time since absolute origin
     #       this would then instead be tstop - tstart
+    #       -> competing risk should use tstart, tstop, cf. slideset 10, slide 12
+    #       -> multi state should use tstop-ststart, cf. slideset 14 slide 6
     time = 'tstop',
     event = 'transition_num'
 )
 
-tsk_cmpr_icu$unique_events()  # only 7 events, despite 'distinct_transitions' containing 8
-patient_transitions |> dplyr::count(transition_num)  # transition 7 ('mv:yes -> hospital') never occurs (i.e. is always censored)
-# -> makes sense, all good
 
 
-
-# TODO: split competing risk task received in here into per-transition single-state survival tasks like for 'tasks_icu' variable
 # adapted from AJ source R6 implementation, cf. https://mlr3proba.mlr-org.com/reference/mlr_learners_cmprsk.aalen.html and https://github.com/mlr-org/mlr3proba/blob/main/R/LearnerCompRisksAalenJohansen.R
 LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
     inherit = LearnerCompRisks,
     public = list(
+        #' @description
+        #' Stores a data.frame mapping of transition (character) and transition_num (integer) so that all internal
+        #' functions (e.g. .train, .predict) map the same transitions to the same numbers
+        transitions = NULL,  # necessary here so it can be accessed via self$transitions later, cf. https://stackoverflow.com/a/62332429
+
         #' @description
         #' Creates a new instance of this [R6][R6::R6Class] class.
         initialize = function() {
@@ -108,24 +79,20 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
 
     private = list(
         .train = function(task) {
-            # TODOs
             # (1) split task into per-transition tasks
-            # (2) fit 1 model per now single-state task
-
-            # (1)
-            transitions_uncens = tsk_cmpr_icu$clone()$select('transition')$data() |> dplyr::select(
+            self$transitions = task$clone()$select('transition')$data() |> dplyr::select(
                 transition,
                 transition_num
-            ) |> dplyr::filter(transition_num > 0) |> unique() |> dplyr::rename(
+            ) |> unique() |> dplyr::rename(
                 .transition = transition,
                 .transition_num = transition_num
             )
 
-            # TODO: same as in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur, they would create a new model
-            tasks_icu_uncens = transitions_uncens |> purrr::pmap(function(.transition, .transition_num) {
+            # TODO: same as in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
+            tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) {
                 TaskSurv$new(
                     paste('icu', .transition_num, .transition),
-                    backend = tsk_cmpr_icu$clone()$data() |> dplyr::filter(transition_num == .transition_num) |> dplyr::mutate(
+                    backend = task$clone()$data() |> dplyr::filter(transition_num == .transition_num) |> dplyr::mutate(
                         status = dplyr::case_when(
                             censored ~ 0,
                             TRUE ~ 1
@@ -140,21 +107,20 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
                 )
             })
 
-            # TODO: continue here
-
-
-
-            # old:
-            # pv = self$param_set$get_values(tags = "train")
-            # pv$weights = private$.get_weights(task)
-
-            # invoke(survival::survfit,
-            #     formula = task$formula(1),
-            #     data = task$data(cols = task$target_names),
-            #     .args = pv)
+            # (2) fit 1 model per (now) single-state task
+            learners_per_transition = tasks_per_transition |> lapply(function(task_per_transition) {
+                learner_per_transition = lrn(
+                    "surv.kaplan",  # TODO: switch to ML learner, in tests surv.ranger always ran in segfault error, hence KM estimator for now
+                    id = task_per_transition$id
+                )
+                learner_per_transition$train(task_per_transition)
+            })
+            
+            learners_per_transition
         },
 
         .predict = function(task) {
+            # TODO: continue here
             trans_mat = self$model$pstate
             trans_mat = trans_mat[, -1] # remove (s0) => prob of staying censored (state 0)
 
@@ -180,5 +146,4 @@ mlr3::mlr_learners$add("ms.wrap", LearnerMultiStateWrapper)
 
 
 lrn = lrn("ms.wrap")
-lrn$train(tsk_cmpr_icu) |> View()
-
+lrn$train(task_cr)

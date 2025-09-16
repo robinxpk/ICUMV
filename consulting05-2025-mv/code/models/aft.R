@@ -30,7 +30,7 @@ for (i in 1:nrow(distinct_transitions)) {
 transition_matrix = ifelse(transition_matrix, 1, NA)  # transform transition matrix, mapping TRUE -> 1, FALSE -> NA, as fmsm requires
 
 # create list of single-state AFT models
-# TODO: ensure "cens" transitions / to-states are handled properly, currently if they were to occur, they would create a new model
+# TODO: ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
 models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoid conflicts with names in filter inside pmap clause
     .from = from,
     .to = to
