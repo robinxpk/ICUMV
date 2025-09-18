@@ -14,6 +14,7 @@ patient_transitions = patient_transitions |> dplyr::mutate(transition = as.facto
 # cf. https://stats.stackexchange.com/questions/548018/multi-state-cox-models-different-formulas-for-different-transitions
 cph = coxph(
     formula = Surv(
+        # TODO: does this use sojourn time automatically in the backend??? otherwise do as in AFT + ML
         time=tstart,
         time2=tstop,
         event=transition,
