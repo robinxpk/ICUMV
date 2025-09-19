@@ -36,8 +36,7 @@ models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoi
     .to = to
 ) |> purrr::pmap(function(.from, .to) {
     flexsurvreg(
-        # sojourn time instead of absolute time since beginning for multi-state (cf. slideset 14 slide 6, vs. CR would use absolute time, cf. slideset 10, slide 12)
-        Surv(tstop - tstart, status_single_state) ~ 1,
+        Surv(tstart, tstop, status_single_state) ~ 1,
         data = patient_transitions |> dplyr::filter(from == .from, to == .to) |> dplyr::mutate(
             status_single_state = dplyr::case_when(
                 censored ~ 0,

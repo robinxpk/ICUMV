@@ -15,11 +15,9 @@ patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions = create_model_df(patient_long)
 patient_transitions = patient_transitions |> dplyr::mutate(
     from = state,
-    to = next_state,
-    # sojourn time instead of absolute time since beginning for multi-state (cf. slideset 14 slide 6, vs. CR would use absolute time, cf. slideset 10, slide 12)
-    tsojourn = tstop - tstart
+    to = next_state
 ) |> dplyr::select(
-    study_id, tsojourn, from, to, transition, censored, age, sex
+    study_id, tstart, tstop, from, to, transition, censored, age, sex
 ) |> dplyr::mutate_if(is.character, as.factor)
 
 distinct_transitions = patient_transitions |> dplyr::distinct(from, to) |> dplyr::rename(  # renaming is necessary to avoid conflicts with names in filter inside pmap clause
@@ -40,7 +38,7 @@ patient_transitions = patient_transitions |> dplyr::mutate(transition_num = tran
 task_cr = TaskCompRisks$new(
     'icu',
     backend = patient_transitions,
-    time = 'tsojourn',
+    time = 'tstop',
     event = 'transition_num'
 )
 
@@ -65,7 +63,10 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
             super$initialize(
                 id = "ms.wrap",
                 param_set = param_set,
-                predict_types = "cif",  # TODO: needs to be cif per assertion, but technically multi-state doesn't just return a single cif
+                # TODO: update to 'haz' or smth, as that is what we want to predict for multi-state (transition hazards are
+                #       readily available via functions for all model types we use), needs to be registered with new 'multi-state' task_type
+                #       under mlr3::mlr_reflections$learner_predict_types so assertion at https://github.com/mlr-org/mlr3/blob/c594a5b266f3c109d2cdd01d1bb9dd8fcba892b1/R/Learner.R#L233 doesn't fail
+                predict_types = "cif",  # can be left like this for now, not super clean but as long as it works for now it's fine
                 feature_types = c("logical", "integer", "numeric", "factor"),
                 properties = "weights",
                 packages = "survival",
@@ -96,7 +97,7 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
                             TRUE ~ 1
                         )
                     ),
-                    time = 'tsojourn',
+                    time = 'tstop',
                     event = 'status'
                 )
             })
