@@ -53,8 +53,37 @@ models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoi
 aft_multi_state = rlang::inject(fmsm(!!!models, trans=transition_matrix))
 aft_multi_state
 
-# transition probabilities
-pmatrix.fs(aft_multi_state, trans = transition_matrix, t = seq(0, 60, 0.1))
+# transition probabilities -> each row-sum equals 1
+pmatrix.fs(aft_multi_state, trans = transition_matrix, t = seq(0, 60, 1))
+
+# hazards
+names(aft_multi_state)
+transition_ndf = 'mv:yes -> mv:no'
+ndf = patient_transitions |> dplyr::filter(transition == transition_ndf) |> dplyr::mutate(
+    status_single_state = dplyr::case_when(
+        censored ~ 0,
+        TRUE ~ 1
+    )
+) |> pammtools::make_newdata(
+    tstart = c(3),
+    tstop = c(17),
+    age = c(50),#seq(from = 50, to = 90, by = 10),
+    status_single_state = c(0, 1)
+)
+preds = predict(
+    aft_multi_state[['mv:yes - mv:no']],
+    newdata = ndf,
+    type = 'hazard',
+    times = seq(0, 60, 1)
+)
+preds$.pred[[2]] |> View()
+
+preds$.pred |>
+    purrr::imap(~ .x |>
+        dplyr::select(.eval_time, .pred_hazard) |>
+        dplyr::rename(!!paste0("hazard_", .y) := .pred_hazard)) |>
+    purrr::reduce(dplyr::left_join, by = ".eval_time") |>
+    View()
 
 
 # plot survival curves
