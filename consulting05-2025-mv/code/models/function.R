@@ -77,5 +77,17 @@ get_absorbing_time = function(event_type, time, absorbing_states){
 }
 
 
-# TODO: take from AFT + re-use for ML
-create_single_state_dataset = function(dataset_multi_state, .from, .to) {}
+# TODO: ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
+create_per_transition_single_state_task = function(task_multi_state, .transition, .transition_num) {
+    TaskSurv$new(
+        paste('icu', .transition_num, .transition),
+        backend = task_multi_state$clone()$data() |> dplyr::filter(transition_num == .transition_num) |> dplyr::mutate(
+            status = dplyr::case_when(
+                censored ~ 0,
+                TRUE ~ 1
+            )
+        ),
+        time = 'tstop',
+        event = 'status'
+    )
+}

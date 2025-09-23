@@ -87,20 +87,7 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
                 .transition_num = transition_num
             ) |> dplyr::arrange(.transition_num)
 
-            # TODO: same as below + in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
-            tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) {
-                TaskSurv$new(
-                    paste('icu', .transition_num, .transition),
-                    backend = task$clone()$data() |> dplyr::filter(transition_num == .transition_num) |> dplyr::mutate(
-                        status = dplyr::case_when(
-                            censored ~ 0,
-                            TRUE ~ 1
-                        )
-                    ),
-                    time = 'tstop',
-                    event = 'status'
-                )
-            })
+            tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) create_per_transition_single_state_task(task, .transition, .transition_num))
 
             # (2) fit 1 model per (now) single-state task
             learners_per_transition = tasks_per_transition |> lapply(function(task_per_transition) {
@@ -134,20 +121,7 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
             # TODO: (0) assert that the predict-task has the same transitions as the train-task
 
             # (1) split (cr) predict-task (!= train-task) into per-transition (single-state survival) tasks
-            # TODO: same as above + in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
-            tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) {
-                TaskSurv$new(
-                    paste('icu', .transition_num, .transition),
-                    backend = task$clone()$data() |> dplyr::filter(transition_num == .transition_num) |> dplyr::mutate(
-                        status = dplyr::case_when(
-                            censored ~ 0,
-                            TRUE ~ 1
-                        )
-                    ),
-                    time = 'tstop',
-                    event = 'status'
-                )
-            })
+            tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) create_per_transition_single_state_task(task, .transition, .transition_num))
 
             # (2) map tasks_per_transition + learners_per_transition against each other (by id)
             learners_per_transition = self$model
@@ -196,17 +170,7 @@ predictions = learner$predict(task_cr)
 
 
 # test per-transition single-state
-task = TaskSurv$new(
-    paste('icu', 7),
-    backend = task_cr$clone()$data() |> dplyr::filter(transition_num == 7) |> dplyr::mutate(
-        status = dplyr::case_when(
-            censored ~ 0,
-            TRUE ~ 1
-        )
-    ),
-    time = 'tstop',
-    event = 'status'
-)
+task = create_per_transition_single_state_task(task_cr, 'dummy', 7)
 learner = lrn("surv.kaplan", id = task$id)
 learner$train(task)
 learner$predict(task)

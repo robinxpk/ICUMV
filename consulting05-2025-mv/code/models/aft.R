@@ -30,13 +30,13 @@ for (i in 1:nrow(distinct_transitions)) {
 transition_matrix = ifelse(transition_matrix, 1, NA)  # transform transition matrix, mapping TRUE -> 1, FALSE -> NA, as fmsm requires
 
 # create list of single-state AFT models
-# TODO: ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
 models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoid conflicts with names in filter inside pmap clause
     .from = from,
     .to = to
 ) |> purrr::pmap(function(.from, .to) {
     flexsurvreg(
         Surv(tstart, tstop, status_single_state) ~ 1,
+        # TODO: use function.create_per_transition_single_state_task() (ideally with transition instead of from, to) to later ensure "cens" transitions / to-states are handled properly
         data = patient_transitions |> dplyr::filter(from == .from, to == .to) |> dplyr::mutate(
             status_single_state = dplyr::case_when(
                 censored ~ 0,
