@@ -53,12 +53,15 @@ models = distinct_transitions |> dplyr::rename(  # renaming is necessary to avoi
 aft_multi_state = rlang::inject(fmsm(!!!models, trans=transition_matrix))
 aft_multi_state
 
+
 # transition probabilities -> each row-sum equals 1
 pmatrix.fs(aft_multi_state, trans = transition_matrix, t = seq(0, 60, 1))
 
-# hazards
+
 names(aft_multi_state)
 transition_ndf = 'mv:yes -> mv:no'
+transition_ndf_model_name = 'mv:yes - mv:no'
+
 ndf = patient_transitions |> dplyr::filter(transition == transition_ndf) |> dplyr::mutate(
     status_single_state = dplyr::case_when(
         censored ~ 0,
@@ -70,18 +73,36 @@ ndf = patient_transitions |> dplyr::filter(transition == transition_ndf) |> dply
     age = c(50),#seq(from = 50, to = 90, by = 10),
     status_single_state = c(0, 1)
 )
-preds = predict(
-    aft_multi_state[['mv:yes - mv:no']],
+
+# hazards
+preds_haz = predict(
+    aft_multi_state[[transition_ndf_model_name]],
     newdata = ndf,
     type = 'hazard',
     times = seq(0, 60, 1)
 )
-preds$.pred[[2]] |> View()
+preds_haz$.pred[[2]] |> View()
 
-preds$.pred |>
+preds_haz$.pred |>
     purrr::imap(~ .x |>
         dplyr::select(.eval_time, .pred_hazard) |>
         dplyr::rename(!!paste0("hazard_", .y) := .pred_hazard)) |>
+    purrr::reduce(dplyr::left_join, by = ".eval_time") |>
+    View()
+
+# survival function
+preds_sf = predict(
+    aft_multi_state[[transition_ndf_model_name]],
+    newdata = ndf,
+    type = 'survival',
+    times = seq(0, 60, 1)
+)
+preds_sf$.pred[[2]] |> View()
+
+preds_sf$.pred |>
+    purrr::imap(~ .x |>
+        dplyr::select(.eval_time, .pred_survival) |>
+        dplyr::rename(!!paste0("survival_function_", .y) := .pred_survival)) |>
     purrr::reduce(dplyr::left_join, by = ".eval_time") |>
     View()
 

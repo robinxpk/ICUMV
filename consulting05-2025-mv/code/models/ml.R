@@ -78,16 +78,16 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
 
     private = list(
         .train = function(task) {
-            # (1) split task into per-transition tasks
+            # (1) split (cr) train-task (!= predict-task) into per-transition (single-state survival) tasks
             self$transitions = task$clone()$select('transition')$data() |> dplyr::select(
                 transition,
                 transition_num
             ) |> unique() |> dplyr::rename(
                 .transition = transition,
                 .transition_num = transition_num
-            )
+            ) |> dplyr::arrange(.transition_num)
 
-            # TODO: same as in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
+            # TODO: same as below + in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
             tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) {
                 TaskSurv$new(
                     paste('icu', .transition_num, .transition),
@@ -115,10 +115,6 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
         },
 
         .predict = function(task) {
-            # TODO: continue here
-            learners_per_transition = self$model
-            print(learners_per_transition)
-
             # idea: split the task by 'from-states', then use the respective models to compute the cif
             #       use this later to compute the metrics (e.g. integrated Brier score) per 'from-state - to-state' transition
 
@@ -132,26 +128,53 @@ LearnerMultiStateWrapper = R6Class("LearnerMultiStateWrapper",
             #       - inner list: 1 item per 'competing event', i.e. transition from that 'from-state'
             #       - matrix: 'competing risk' cif, rows = all individuals of that 'from-state', columns = time points
 
+            # -> return format needs to be somewhat overhauled, cf. as_prediction_data, PredictionData, etc., but overall idea remains
 
-            return()
-            # old
-            trans_mat = self$model$pstate
-            trans_mat = trans_mat[, -1] # remove (s0) => prob of staying censored (state 0)
+            
+            # TODO: (0) assert that the predict-task has the same transitions as the train-task
 
-            times = self$model$time # unique train set time points
-            n_obs = task$nrow # number of test observations
-            cif_list = stats::setNames(vector("list", ncol(trans_mat)), colnames(trans_mat))
-
-            for (i in seq_along(cif_list)) {
-                cif_list[[i]] = matrix(
-                    data = rep(trans_mat[, i], times = n_obs),
-                    nrow = n_obs,
-                    byrow = TRUE,
-                    dimnames = list(NULL, times)
+            # (1) split (cr) predict-task (!= train-task) into per-transition (single-state survival) tasks
+            # TODO: same as above + in AFT, ensure "cens" transitions / to-states are handled properly, currently if they were to occur as a state (not as extra variable 'censored'), they would create a new model
+            tasks_per_transition = self$transitions |> purrr::pmap(function(.transition, .transition_num) {
+                TaskSurv$new(
+                    paste('icu', .transition_num, .transition),
+                    backend = task$clone()$data() |> dplyr::filter(transition_num == .transition_num) |> dplyr::mutate(
+                        status = dplyr::case_when(
+                            censored ~ 0,
+                            TRUE ~ 1
+                        )
+                    ),
+                    time = 'tstop',
+                    event = 'status'
                 )
-            }
+            })
 
-            list(cif = cif_list)
+            # (2) map tasks_per_transition + learners_per_transition against each other (by id)
+            learners_per_transition = self$model
+
+            # tasks_per_transition + learners_per_transition are in the same order anyway -> we can simply map them against each other like this
+            ids <- vapply(tasks_per_transition, function(x) x$id, character(1))
+            tasks_and_learners_per_transition <- data.frame(
+                .id   = ids,
+                .task = I(tasks_per_transition),
+                .learner = I(learners_per_transition)
+            )
+            print(tasks_and_learners_per_transition)
+
+            # (3) still (to be sure), assert that the ids in tasks_and_learners_per_transition align (even though they should)
+            assertthat::assert_that(
+                all(tasks_and_learners_per_transition |> purrr::pmap(function(.id, .task, .learner) {.id == .task$id && .id == .learner$id})),
+                msg = 'ids of tasks_per_transition and learners_per_transition do not match.')
+
+            # (4) create a prediction for each row with its corresponding learner
+            predictions = tasks_and_learners_per_transition |> purrr::pmap(function(.id, .task, .learner) {
+                .learner$predict(.task)
+            })
+            
+            # TODO: currently we get an error that function 'as_prediction_data' doesn't know how to handle 'predictions'
+            #       run ?as_prediction_data, read up on it, PredictionData, and Prediction objects
+            #       then create respective objects for our prediction type
+            predictions
         }
     )
 )
@@ -166,6 +189,27 @@ learner$model
 
 predictions = learner$predict(task_cr)
 
+
+
+
+
+
+
+# test per-transition single-state
+task = TaskSurv$new(
+    paste('icu', 7),
+    backend = task_cr$clone()$data() |> dplyr::filter(transition_num == 7) |> dplyr::mutate(
+        status = dplyr::case_when(
+            censored ~ 0,
+            TRUE ~ 1
+        )
+    ),
+    time = 'tstop',
+    event = 'status'
+)
+learner = lrn("surv.kaplan", id = task$id)
+learner$train(task)
+learner$predict(task)
 
 
 
