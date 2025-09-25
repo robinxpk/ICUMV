@@ -20,11 +20,6 @@ patient_transitions = patient_transitions |> dplyr::mutate(
     study_id, tstart, tstop, from, to, transition, censored, age, sex
 ) |> dplyr::mutate_if(is.character, as.factor)
 
-distinct_transitions = patient_transitions |> dplyr::distinct(from, to) |> dplyr::rename(  # renaming is necessary to avoid conflicts with names in filter inside pmap clause
-    .from = from,
-    .to = to
-)
-
 # create numerical transition column (necessary for competing risk task)
 transitions = sort(unique(c(patient_transitions$transition)))
 transition_id = setNames(seq_along(transitions), transitions)
@@ -41,6 +36,128 @@ task_cr = TaskCompRisks$new(
     time = 'tstop',
     event = 'transition_num'
 )
+
+
+
+
+# multi-state model from per-transition single-state models
+#   from-state j, K outgoing transitions j -> k with k = 1, ..., K
+#   for each transition, fit "time-to-transition-to-k" model treating all other transitions as censored
+
+# (0) fit models
+transitions = task_cr$clone()$data() |> dplyr::select(
+    transition,
+    transition_num,
+    from,
+    to
+) |> unique() |> dplyr::rename(
+    .transition = transition,
+    .transition_num = transition_num,
+    .from = from,
+    .to = to
+) |> dplyr::arrange(.transition_num) |> dplyr::filter(
+    # skip 'mv:yes -> hospital' for now as all of those constructed tasks have status 0 (i.e. no 'deaths' / transitions 'mv:yes -> hospital')
+    # TODO: resolve
+    .transition != 'mv:yes -> hospital'
+)
+
+tasks_per_transition = transitions |> purrr::pmap(function(.transition, .transition_num, .from, .to) {
+    TaskSurv$new(
+        paste('icu', .transition_num, .transition),
+        backend = task_cr$clone()$data() |> dplyr::filter(from == .from) |> dplyr::mutate(
+            status = dplyr::case_when(
+                censored ~ 0,
+                to != .to ~ 0,
+                TRUE ~ 1
+            )
+        ),
+        time = 'tstop',
+        event = 'status'
+    )
+})
+learners_per_transition = tasks_per_transition |> lapply(function(task_per_transition) {
+    learner_per_transition = lrn(
+        "surv.rfsrc",
+        ntree = 2,
+        id = task_per_transition$id
+    )
+    learner_per_transition$train(task_per_transition)
+})
+predictions_per_transition = seq_along(tasks_per_transition) |> lapply(
+    function(idx, .learners, .tasks) .learners[[idx]]$predict(.tasks[[idx]]),
+    .learners = learners_per_transition,
+    .tasks = tasks_per_transition
+)
+
+names(tasks_per_transition) = transitions$.transition
+names(learners_per_transition) = transitions$.transition
+names(predictions_per_transition) = transitions$.transition
+
+# (1) from each per-transition survival curve S_{jk}(t), recover cause-specific hazard
+#   h_{jk}(t) = - d/dt log[S_{jk}(t)]
+h_jk = function(j, k, t, i) {
+    jk = paste(j, '->', k)
+    if(any(grepl(jk, names(predictions_per_transition)))) unname(predictions_per_transition[[jk]]$distr[i]$hazard(t))
+    else 0
+}
+h_jk('hospital', 'discharge', 4, 11628)
+
+# (2) overall exit hazard from state j
+#   h_j(t) = h_{j1}(t) + h_{j2}(t) + ... + h_{jK}(t)
+h_j = function(j, t, i) {
+    h_jk_list = transitions |> dplyr::filter(.from == j) |> purrr::pmap(function(.transition, .transition_num, .from, .to) {
+        h_jk(j, .to, t, i)
+    })
+    sum(unlist(h_jk_list))
+}
+h_j('hospital', 4, 11628)
+
+# (3) probability density of making specific transition j -> k at time u, having been in state j at time 0
+#   f_{jk}(u) = h_{jk}(u) exp[- int_0^u h_j(v) dv]
+
+# (4) transition probability j -> k in interval [s, t] (Markov assumption)
+#   P_{jk}(s,t) = int_s^t[h_{jk}(u) exp[- int_s^u h_j(v) dv] du]
+# which reduces to usual CIF for j -> k for s = 0
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
@@ -170,11 +287,12 @@ predictions = learner$predict(task_cr)
 
 
 # test per-transition single-state
-task = create_per_transition_single_state_task(task_cr, 'dummy', 7)
+task = create_per_transition_single_state_task(task_cr, 'mv:yes -> hospital', 7)
 learner = lrn("surv.kaplan", id = task$id)
 learner$train(task)
-learner$predict(task)
-
+preds = learner$predict(task)
+preds
+preds$distr[1:3]$survival(57)  # probability of observations 1-3 being alive at t = 57
 
 
 
