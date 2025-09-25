@@ -93,6 +93,7 @@ names(tasks_per_transition) = transitions$.transition
 names(learners_per_transition) = transitions$.transition
 names(predictions_per_transition) = transitions$.transition
 
+
 # (1) from each per-transition survival curve S_{jk}(t), recover cause-specific hazard
 #   h_{jk}(t) = - d/dt log[S_{jk}(t)]
 h_jk = function(j, k, t, i) {
@@ -100,7 +101,9 @@ h_jk = function(j, k, t, i) {
     if(any(grepl(jk, names(predictions_per_transition)))) unname(predictions_per_transition[[jk]]$distr[i]$hazard(t))
     else 0
 }
+h_jk('hospital', 'discharge', 3, 11628)
 h_jk('hospital', 'discharge', 4, 11628)
+
 
 # (2) overall exit hazard from state j
 #   h_j(t) = h_{j1}(t) + h_{j2}(t) + ... + h_{jK}(t)
@@ -110,16 +113,50 @@ h_j = function(j, t, i) {
     })
     sum(unlist(h_jk_list))
 }
+h_j('hospital', 3, 11628)
 h_j('hospital', 4, 11628)
+
+
+H_jk = function(j, k, t, i) {
+    jk = paste(j, '->', k)
+    if(any(grepl(jk, names(predictions_per_transition)))) predictions_per_transition[[jk]]$distr[i]$cumHazard(t)
+    else 0
+}
+H_jk('hospital', 'discharge', 4, 11628)
+
+H_j = function(j, t, i) {
+    H_jk_list = transitions |> dplyr::filter(.from == j) |> purrr::pmap(function(.transition, .transition_num, .from, .to) {
+        H_jk(j, .to, t, i)
+    })
+    sum(unlist(H_jk_list))
+}
+H_j('hospital', 4, 11628)
 
 # (3) probability density of making specific transition j -> k at time u, having been in state j at time 0
 #   f_{jk}(u) = h_{jk}(u) exp[- int_0^u h_j(v) dv]
+#             = h_{jk}(u) exp[- H_j(u)]
+f_jk = function(j, k, t, i) {
+    h_jk(j, k, t, i) * exp(- H_j(j, t, i))
+}
+f_jk('hospital', 'discharge', 4, 11628)
+
+
+# sanity check: h = f / S
+unname(predictions_per_transition[['hospital -> discharge']]$distr[11628]$hazard(4))  # h_jk
+f_jk('hospital', 'discharge', 4, 11628) / unname(predictions_per_transition[['hospital -> discharge']]$distr[11628]$survival(4))  # f_jk / S_jk
+
+# thus f = h * S
+f_jk('hospital', 'discharge', 4, 11628)  # f_jk
+unname(predictions_per_transition[['hospital -> discharge']]$distr[11628]$hazard(4)) * unname(predictions_per_transition[['hospital -> discharge']]$distr[11628]$survival(4))  # h_jk * S_jk
+
+# -> equivalent: no need to go compute it manually, we can simply use h = f / S
+
 
 # (4) transition probability j -> k in interval [s, t] (Markov assumption)
 #   P_{jk}(s,t) = int_s^t[h_{jk}(u) exp[- int_s^u h_j(v) dv] du]
-# which reduces to usual CIF for j -> k for s = 0
+#   which reduces to usual CIF for j -> k for s = 0
 
-
+# -> we don't even need (4) for now as we're primarily interested in hazards
 
 
 
