@@ -284,6 +284,8 @@ load_data = function(
             censored = dplyr::case_when(
                 # Censor case: No hospital discharge date / no death or longer journey than 60 days. These are the cases censored for sure.
                 end_of_obs_event == "censored" ~ TRUE,
+                # If person dies on ICU, we can be sure not censored (because already set > 60 days to censored in previous step)
+                end_of_icu_event == "death" ~ FALSE, # If person AFTER ALL THESE CHECKS just died on the icu, not censored
                 # Censor case: icu_discharge_date == hospital_discharge date depends on when mv was discontinued
                 icu_discharge_date == hospital_discharge_date ~ dplyr::case_when(
                     # a) mv_discontinued_date BEFORE icu_discharge_date (and icu_discharge_date == hospital_discharge_date), then do NOT censor observation, but treat as discharged 
@@ -301,7 +303,7 @@ load_data = function(
                 # Censor case: mv_discontinued_date < icu_discharge_date < hospital_discharge_date or death_date are not censored
                 mv_discontinued_date < icu_discharge_date & icu_discharge_date <= hospital_discharge_date ~ FALSE,
                 mv_discontinued_date < icu_discharge_date & icu_discharge_date < death_date ~ FALSE,
-                end_of_icu_event == "death" ~ FALSE, # If person after all these checks has just died on ICU, he is not censored
+                # end_of_icu_event == "death" ~ FALSE, # If person after all these checks has just died on ICU, he is not censored
                 TRUE ~ NA
             ),
             icu_censored = dplyr::case_when(
@@ -337,6 +339,7 @@ load_data = function(
             hospital_days = dplyr::if_else(hospital_days_auxiliary > censor_horizon, censor_horizon, hospital_days_auxiliary),
             icu_days_auxiliary= as.numeric(difftime(end_of_icu_date, icu_admission_date, units = "days")) + 1,
             icu_days = dplyr::if_else(icu_days_auxiliary > censor_horizon, censor_horizon, icu_days_auxiliary),
+            # NOTE: has_died is ONLY True if patient dies within the censoring horizon (i.e. 60 days)
             has_died = end_of_obs_event == "death",
             has_died_in_icu = end_of_icu_event == "death",
             has_mv = dplyr::case_when(
@@ -359,7 +362,7 @@ load_data = function(
                 # If neither date is NA, then mv_duration is time difference. Else, no mv took place and duration is 0
                 !is.na(mv_discontinued_date) & !is.na(mv_start_date) ~ dplyr::case_when(
                     icu_censored ~ pmin(as.numeric(difftime(end_of_icu_date, mv_start_date, units = "days")) + 1, icu_days),
-                    # Use max function to have at least 1 day of ventilation. IF both dates are not NA. Since removing the time stamps, start and end date may be identica. Then, duration is 0. But it really is not
+                    # Use max function to have at least 1 day of ventilation. IF both dates are not NA. Since removing the time stamps, start and end date may be identical. Then, duration is 0. But it really is not
                     !icu_censored ~ pmin(as.numeric(difftime(mv_discontinued_date, mv_start_date, units = "days")) + 1, icu_days), 
                     TRUE ~ NA
                 ),
@@ -407,6 +410,18 @@ load_data = function(
             df_base = removed_patient, 
             cause = "excluded", 
             comment = paste0("patient never had mv")
+        )
+
+    # TODO: Come back after talking to Wolfgang:
+    # There are some cases discharged from icu with mv still ongoing who REMAIN in hospital until they die. 
+    # Should not be possible. Filtered for now... 
+        # NOTE: Due to previous logic, these cases are all "censored" since mv -> icu_discharge is not allowed and flagged as censored
+    removed_patient = patient |> 
+        dplyr::filter(censored, end_of_obs_event == "death") |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "excluded - TODO: Discuss with Wolfgang", 
+            comment = "Patient is discharged from icu with ongoing mv and dies later in hospital"
         )
 
     # (SECOND TIME) Remove patients we identified to have a reason for exclusion
@@ -656,6 +671,10 @@ load_data = function(
     NAs_in_our_booleans = (patient |> dplyr::select(contains("has"), -contains("orig_")) |> dplyr::filter(dplyr::if_all(everything(), ~is.na(.))) |> nrow()) != 0
     assertthat::assert_that(!NAs_in_our_booleans, msg = "Some of the booleans we created are NA")
 
+    # Check that no patient is censored if he died within the 60 days
+    censored_patient_died = patient |> dplyr::filter(has_died, censored) |> nrow() == 0
+    assertthat::assert_that(censored_patient_died, msg = "At least one censored patient died within the 60 days. Thus, this patient must not be censored.")
+
     # Check that no patient has an event after they died 
     has_no_events_after_death = (patient |> 
             dplyr::mutate(death = death_date) |> 
@@ -711,8 +730,8 @@ load_data = function(
             mv_start_time = as.numeric(difftime(mv_start_date, icu_admission_date, units = "days")),            
             mv_start_time = dplyr::if_else(mv_start_time > censor_horizon, NA, mv_start_time),
             # step 3)
-            mv_discontinued_time = as.numeric(difftime(mv_discontinued_date, icu_admission_date, units = "days")),     
-            mv_discontinued_time = dplyr::if_else(mv_discontinued_time > censor_horizon, NA, mv_discontinued_time),
+            # To ensure that we account for the ceiling approach used in mv_duration, we use mv_duration to define mv_discontinued_time
+            mv_discontinued_time = mv_start_time + mv_duration, 
             # step 4).1
             icu_discharge_time = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")),       
             icu_discharge_time = dplyr::if_else(icu_discharge_time > censor_horizon, NA, icu_discharge_time),
@@ -721,14 +740,31 @@ load_data = function(
             death_time = dplyr::if_else(death_time > censor_horizon, NA, death_time),
             # step 5)
             hospital_discharge_time = as.numeric(difftime(hospital_discharge_date, icu_admission_date, units = "days")),
-            hospital_discharge_time = dplyr::if_else(hospital_discharge_time> censor_horizon, NA, hospital_discharge_time),
-            # # Bonus step: Also define the end_of_obs_time
-            #     # end_of_obs_date is either death or discharge already, depending on which occured first. 
-            #     # For censored cases, end_of_obs_date is icu_admission_date + 61 days
-            # end_of_obs_time = as.numeric(difftime(end_of_obs_date, icu_admission_date, units = "days")),
-        ) |> 
-        dplyr::select(-c(contains("_date")), contains("_event"), contains("_auxiliary")) |> 
+            hospital_discharge_time = dplyr::if_else(hospital_discharge_time > censor_horizon, NA, hospital_discharge_time)
+        ) 
+
+    # TODO: Put this into the above mutat call
+    # Following the censoring logic, we have cases where a patient's journey is censored even before reaching the censorig horizon
+    # This is the case if patient is discharged while mv:yes
+    # Thus, remove icu_discharge_time and hospital_discharge_time for those cases
+    patient = patient |> 
+        dplyr::mutate(
+            icu_discharge_time = dplyr::if_else(
+                censored & end_of_obs_event != "censored",
+                NA, icu_discharge_time
+            ),
+            hospital_discharge_time = dplyr::if_else(
+                censored & end_of_obs_event != "censored",
+                NA, hospital_discharge_time
+            )
+        )
+
+
+    patient = patient |>
+        # TODO: Comment following line for more info in output df if needed
+        dplyr::select(-c(contains("_date"), contains("_event"), contains("_auxiliary"))) |> 
         dplyr::select(study_id, contains("id"), contains("_time"), everything()) 
+
     # The View() function may display NAs as "Invalid Number". This is supposed to be due to how View displays values
     # However, "Invalid Number"-values may be NAs, NaNs, or Infs. To Ensure we just have one type of missingness, run Check
     # As sanity check: 
@@ -761,7 +797,6 @@ load_data = function(
 
     # Long format ---
     patient_long = patient |> 
-        # dplyr::mutate(root_time = icu_admission_date) |> # Added root_time to center time to it. Can drop it after that
         tidyr::pivot_longer(
             cols = c(
                 # Course of a patient is fully described by:
@@ -786,13 +821,8 @@ load_data = function(
             values_to = "time"
         ) |> 
         dplyr::filter(!is.na(time)) |>      # Filter rows where event_date is NA. These events did not happend then
-        # dplyr::mutate(time = as.numeric(difftime(event_date, root_time, units = "days"))) |> 
-        # dplyr::select(-root_time) 
         dplyr::arrange(study_id, time) |> # Ensure events are ordered correctly
         dplyr::select(study_id, contains("id"), time, event_type, , everything()) 
-    # issues = patient_long |>  dplyr::filter(time > 60) 
-    # patient_long |> dplyr::filter(study_id %in% issues$study_id) |> dplyr::filter(!censored)
-
 
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
     saveRDS(patient_long, file = "consulting05-2025-mv/data/patient_long.Rds")
