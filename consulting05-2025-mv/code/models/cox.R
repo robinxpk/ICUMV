@@ -13,10 +13,6 @@ patient_transitions = patient_transitions |> dplyr::mutate(
 ) |> dplyr::select(study_id, tstart, tstop, from, to, transition, censored, age, sex)
 
 
-
-
-
-
 # TODO: fix and remove
 patient_transitions |> dplyr::filter(from == 'death') |> nrow()
 patient_transitions = patient_transitions |> dplyr::filter(from != 'death')
@@ -57,6 +53,7 @@ cx <- coxph(
 )
 summary(cx)
 
+
 # create newdata as seen in example code on 'msfit', cf. https://cran.r-project.org/web/packages/mstate/mstate.pdf
 ndf = patient_transitions |> pammtools::make_newdata(
     transition = unique(patient_transitions$transition),
@@ -75,137 +72,6 @@ cumHaz = msfit(
 
 # get transition probabilities
 probtrans(cumHaz, predt=0)
-
-
-
-
-
-
-
-
-
-
-
-
-
-# MULTI-STATE VIA STATUS + STRATUM
-
-
-
-patient_transitions = patient_transitions |> dplyr::mutate(
-    status = dplyr::case_when(
-        censored ~ 0,
-        TRUE ~ 1
-    )
-)
-
-cph1 = coxph(
-    formula = Surv(
-        time=tstart,
-        time2=tstop,
-        event=status
-    ) ~ age + strata(transition),
-    data = patient_transitions,
-    id = study_id
-)
-
-summary(cph1)
-print(cph1)
-plot(survfit(cph1))
-
-
-
-
-
-
-
-
-
-
-
-
-# MULTI-STATE AS DONE VIA COXPH DIRECTLY
-
-
-
-
-# add artificial row to each study_id to accomodate structure of cox
-# explanation
-#   coxph 'event' for multi-state is actually referring to a state, not a transition (from a state to another), otherwise
-#       it would fit a model from a transition to a transition (non-sensical).
-#   also, coxph assumes the first factor of 'event' to be the censoring state and calls it (s0), but also uses this as the
-#       default starting state, hence we add an artificial row from 'cens' to the actual starting state at tstart = -1, tstop = 0
-#       to then be able to transform this to numerical and fit the coxph model
-patient_transitions = patient_transitions |>
-    dplyr::group_by(study_id) |>
-    dplyr::group_modify(~ {
-        extra_row = dplyr::slice_head(.x, n = 1) |>
-        dplyr::mutate(
-            to = from,
-            from = 'cens',
-            transition = paste('cens ->', to),
-            tstart = -1,
-            tstop = 0
-        )
-
-        dplyr::bind_rows(extra_row, .x)
-    }) |>
-    dplyr::ungroup()
-
-# create numerical 'to' column (with 0 indicating censoring, Surv treats first level as censoring indicator)
-states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
-states_id = setNames(seq_along(states) - 1, states)  # -1 ensures 'cens' state is 0 ('cens' is alphabetically first, hence would be 1)
-states_id_inv <- setNames(names(states_id), states_id)
-
-# TODO: ensure censoring is handled properly, wait for Robin's ok that a proper censoring (to-)state has been added
-#       for now all transitions (instead of only the last, actually censored transition) of a censored individual are
-#       marked as 'censored' with this but that's okay for now, we just want to have some censorings in the data
-patient_transitions = patient_transitions |> dplyr::mutate(to_num = dplyr::case_when(
-    censored ~ 0,
-    TRUE ~ states_id[to]
-))
-
-patient_transitions = patient_transitions |> dplyr::mutate(to_num = as.factor(to_num))
-
-# cf. https://stats.stackexchange.com/questions/548018/multi-state-cox-models-different-formulas-for-different-transitions
-cph2 = coxph(
-    formula = Surv(
-        # TODO: does this use sojourn time automatically in the backend??? otherwise do as in AFT + ML
-        time=tstart,
-        time2=tstop,
-        event=to_num,
-        type='mstate'
-    ) ~ age,# + strata(sex),
-    data = patient_transitions,
-    id = study_id
-)
-
-summary(cph2)
-print(cph2)  # explains state mapping
-plot(survfit(cph2))
-
-#ndf = data.frame(age=seq(from=1,to=60), sex="male")#patient_transitions
-#sf = survfit(cph2, newdata=ndf)
-#head(sf) |> View()
-
-
-
-ndf = patient_transitions |> pammtools::make_newdata(
-    study_id = pammtools::seq_range(study_id, 5),
-    tstart = c(3),
-    tstop = c(17),
-    to_num = seq(1, 5)
-)
-predict(cph2, newdata=patient_transitions, type='risk')
-
-
-# TODO: predict on a single (manually constructed, new) observation
-#       type 'risk', cf. https://cran.r-project.org/web/packages/survival/survival.pdf#page=90
-# DONE: same for AFT
-#       type 'hazard', cf. https://cran.r-project.org/web/packages/flexsurv/flexsurv.pdf#page=80
-# TODO: same for ML
-#       cf. https://mlr3.mlr-org.com/reference/Learner.html#method-predict-newdata-
-# TODO: then check if those can be brought to a common format
 
 
 # TODO: Diagnostics
