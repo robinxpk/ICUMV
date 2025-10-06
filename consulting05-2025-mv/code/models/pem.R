@@ -12,24 +12,14 @@ model_filename = "consulting05-2025-mv/code/models/dumps/ps_pam.RDS"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
-patient_transitions = create_model_df(patient_long) |> 
-    dplyr::select(id = study_id, tstart, tstop, from = state, to = next_state, transition, age, sex, mv_duration, censored) |> 
-    dplyr::mutate(transition = as.factor(transition)) |>
-    # Add censoring transition and a status flag
-    dplyr::mutate(
-        transition = dplyr::case_when(
-            censored & tstop >= 60 ~ 'cens',
-            TRUE ~ transition
-        ),
-        status = dplyr::case_when(
-            transition == 'cens' ~ 0,
-            TRUE ~ 1
-        ),
-        to = dplyr::case_when(
-            transition == "cens" ~ "cens",
-            TRUE ~ to
+patient_transitions = create_model_df(
+    patient_long,
+    rename_mapping = list(
+            "study_id" = "id", 
+            "state" = "from",
+            "next_state" = "to"
         )
-    )
+    ) 
 
 # Use pammtools to add counterfactual transitions for every id 
 patient_transitions = patient_transitions |>     
@@ -75,37 +65,37 @@ head(ped)
 if (refit_model) {
     # # Using pammtools (ensures ped format and selects family)
     pam = pammtools::pamm(
-        formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex) + mv_duration, 
+        formula = ped_status ~ s(tend, by = transition) + transition + age + strata(sex), 
         data = ped,
-        method = "REML",
-        engine = "bam"
+        method = "REML"
+        # engine = "bam"
         # gamma = 1.2
     )
-    # Using mgcv package (equivalent)
-    # Note: Use bam for large data sets, but gam if bam leads to odd results. 
-        # In essence: bam is less accurate, but more efficient function
-    gam = mgcv::gam(
-        formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex) + mv_duration, 
-        data = ped,
-        method = "REML",
-        family = poisson(),
-        offset = offset
-    )
-    # See https://cran.r-project.org/web/packages/mgcv/mgcv.pdf
-    V = mgcv::sp.vcov(pam)
-    d = diag(V)^(1/2)
-    d = sqrt(2 * length(d)) / d
-    sp = pam$sp
-    sp = sp * exp(d)
-    # apply_one_se_rule()
-    gam2 = mgcv::gam(
-        formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex) + mv_duration, 
-        data = ped,
-        methods = "REML",
-        family = poisson(),
-        offset = offset,
-        sp = sp
-    )
+    # # Using mgcv package (equivalent)
+    # # Note: Use bam for large data sets, but gam if bam leads to odd results. 
+    #     # In essence: bam is less accurate, but more efficient function
+    # gam = mgcv::gam(
+    #     formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex), 
+    #     data = ped,
+    #     method = "REML",
+    #     family = poisson(),
+    #     offset = offset
+    # )
+    # # See https://cran.r-project.org/web/packages/mgcv/mgcv.pdf
+    # V = mgcv::sp.vcov(pam)
+    # d = diag(V)^(1/2)
+    # d = sqrt(2 * length(d)) / d
+    # sp = pam$sp
+    # sp = sp * exp(d)
+    # # apply_one_se_rule()
+    # gam2 = mgcv::gam(
+    #     formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex), 
+    #     data = ped,
+    #     methods = "REML",
+    #     family = poisson(),
+    #     offset = offset,
+    #     sp = sp
+    # )
     # saveRDS(pam, file = model_filename)
 }
 # pam = readRDS(file = model_filename)
@@ -122,14 +112,14 @@ ndf = pammtools::make_newdata(
         tend = unique(ped$tend), 
         transition = unique(ped$transition),
         age = mean(ped$age),
-        mv_duration = c(quantile(ped$mv_duration, prob = mv_dur_alpha), median(ped$mv_duration), quantile(ped$mv_duration, prob = 1 - mv_dur_alpha)),
+        # mv_duration = c(quantile(ped$mv_duration, prob = mv_dur_alpha), median(ped$mv_duration), quantile(ped$mv_duration, prob = 1 - mv_dur_alpha)),
         sex = gender
     ) |> 
-    dplyr::arrange(sex, mv_duration, transition, tend) 
+    dplyr::arrange(sex, transition, tend) 
 # Add plot relevant values (transitions_probs and hazard) and tidy the data frame
 ndf = ndf |> 
-    dplyr::group_by(mv_duration, transition) |> 
-    dplyr::arrange(mv_duration, transition, tend) |>
+    dplyr::group_by(transition) |> 
+    dplyr::arrange(transition, tend) |>
     pammtools::add_hazard(
         pam,
         ci = TRUE
@@ -138,7 +128,6 @@ ndf = ndf |>
         pam,
         # ci = TRUE # Somehow the CIs no longer work?
     )  |> 
-    dplyr::mutate(mv_duration = as.factor(mv_duration)) |> 
     tidyr::separate(transition, into = c("from", "to"), sep = "->", remove = FALSE) |>
     dplyr::mutate(
         from_lab = state_id_inv[from],
@@ -149,14 +138,14 @@ ndf = ndf |>
 # Hazard
 ndf |> 
     ggplot(aes(x = tend)) + 
-    geom_line(aes(y = hazard, group = mv_duration, color = mv_duration)) + 
+    geom_line(aes(y = hazard, color = sex)) + 
     # geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower, group = mv_duration, fill = mv_duration, color = mv_duration), xmin = 0, xmax = 61, alpha = 0.1, fill = "blue") +
     facet_wrap(~transition_lab, ncol = 3) 
 
 # Transition Probabilities
 ndf |> 
     ggplot(aes(x = tend)) + 
-    geom_line(aes(y = trans_prob, group = mv_duration, color = mv_duration)) + 
+    geom_line(aes(y = trans_prob, group = sex, color = sex)) + 
     facet_wrap(~transition_lab, ncol = 3) 
 
 # Checking if risk set is small towards the end to justify the wiggle in the plots

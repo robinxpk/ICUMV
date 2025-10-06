@@ -1,62 +1,130 @@
 create_model_df =  function(
     patient_long,
-    absorbing_states = c("icu_discharge", "death"),
+    # Mapping from event_type to state names
+    # E.g. "mv_start" and "mv_discontinued" both map to "mv:yes" and "mv:no", respectively
+    # NOTE: All states that are not mentioned in the mapping remain the same
+    # NOTE: Ensure that the states are named such that they are valid R names (e.g. no spaces)
+    # NOTE: Ensure that the states are named such that they can be ordered properly (e.g. "mv:no" < "mv:yes" < "hospital" < "discharge" < "death")
+    #       This is relevant for pammtools::add_counterfactual_transitions() which orders the states alphabetically
+    #       (i.e. use prefixes like "01_", "02_", ... or "mv:no", "mv:yes", ...)
+    #       The order is relevant for the visualization of the transition matrix and the interpretation of the model results
+    #       (i.e. which states are considered "better" or "worse")
     state_mapping = list(
         "icu_admission" = "mv:no",
         "mv_start" = "mv:yes",
         "mv_discontinued" = "mv:no",
         "icu_discharge" = "hospital",
         "hospital_discharge" = "discharge",
-        "death" = "death"
-    )
+        "death" = "death",
+        "censored" = "censored"
+    ),
+    # Specify some columns to be renamed. Rest remains the same
+    # Format: list("old_name" = "new_name", ...)
+    rename_mapping = list()
 ){
-    reduced_patient_long = patient_long |> 
-        dplyr::group_by(study_id) |> 
-        # # Create index after which no more events are considered as the absorbing event took place
-        # dplyr::mutate(
-        #     index = dplyr::row_number(),
-        #     absorbing_index = get_absorbing_index(event_type, absorbing_states)
-        # ) |> 
-        # # Remove all rows that have the same event time as the absorbing states BUT are non-absorbing states
-        dplyr::filter(
-        #     # 1) Deal with instant transitions:
-        #     time != get_absorbing_time(event_type, time, absorbing_states) # Keep all rows that have different event times than the absorbing states
-        #     | event_type %in% absorbing_states, # Keep the absorbing states
-        #     # 2) Deal with events after absorbing states
-        #     #   NOTE: Put this into extra filter statement to ensure dplyr::row_number() is not being funny
-        #     index <= absorbing_index,
-        #     # 3) Remove hospital_admission:
-            event_type != "hospital_admission"
-        ) |> 
-        dplyr::ungroup() 
-        # dplyr::select(-c(index, absorbing_index))
-    
+    "
+        Based on the patient_long data frame (i.e. patient in long format), create a df containing the transitions
+    "
 
-    patient_transitions = reduced_patient_long |> 
+    # --- 0) Deal with death time
+    # If there are different states taking place at same time as death, remove all other states but death
+    patient_transitions = patient_long |>
+        dplyr::mutate(time_of_death = dplyr::if_else(event_type == "death", time, NA_real_), .after = time) |> 
+        dplyr::group_by(study_id) |> 
+        # Note: Use mean here because there is only one death time and mean()-function deals well with all NAs in case patient did not die
+        dplyr::mutate(time_of_death = mean(time_of_death, na.rm = TRUE)) |> 
+        dplyr::ungroup() |> 
+        dplyr::filter(is.na(time_of_death) | !(time == time_of_death & event_type != "death")) |> 
+        dplyr::select(-time_of_death)
+    
+    # --- 2.1) Vorgezogen: Deal with instant transitions
+    # Some patients have transitions at the same date they are censored. 
+    # For these patients, we remove the transition at the censoring date 
+    # This is easiert to do before applying the state mapping
+    # Relevant cases:
+        #       transition      censored censored_type1 censored_type3 instant_discharge     n
+            #   <fct>           <lgl>    <lgl>          <lgl>          <lgl>             <int>
+            # 1 mv:no -> censo… TRUE     TRUE           FALSE          FALSE                14
+            # 2 hospital -> ce… TRUE     TRUE           FALSE          FALSE                 7
+    # Remove event times that take place at the same time as censoring
+    patient_transitions = patient_transitions |> 
+        dplyr::group_by(study_id) |> 
+        dplyr::mutate(
+            # Set mv_discontinued_time to a value larger than censoring_horizon if mv was never discontinued. This ensures that min() always returns a value
+            censored_time = dplyr::if_else(event_type == "censored", time, NA),
+            censored_time= mean(censored_time, na.rm = TRUE)
+        ) |> 
+        dplyr::filter(
+            time != censored_time | is.na(censored_time) | event_type == "censored"
+        ) |> 
+        dplyr::ungroup() |>
+        dplyr::select(-censored_time)
+    
+    # --- 1) Apply state mapping ---
+    patient_transitions = patient_transitions |> 
         dplyr::group_by(study_id) |> 
         dplyr::mutate(
             tstart = time, 
             tstop = dplyr::lead(time),
-            # state = dplyr::case_when(
-            #     event_type == "icu_admission" ~ "icu_no_mv",
-            #     event_type == "mv_start" ~ "icu_with_mv",
-            #     event_type == "mv_discontinued" ~ "icu_no_mv",
-            #     TRUE ~ event_type
-            # ),
-            state = get_state(event_type, state_mapping = state_mapping),# state_mapping[event_type][[1]],
+            state = get_state(event_type, state_mapping = state_mapping),
             next_state = dplyr::lead(state),
-            transition = paste0(state, " -> ", next_state)
+            transition = paste0(state, " -> ", next_state),
+            .keep = "unused"
         ) |> 
         dplyr::filter(
             # Using lead() produced two NAs. We can drop this row containing because there is no more transition after 
             !is.na(tstop), # Removing NAs due to lead()
         ) |> 
-        #dplyr::select(study_id, tstart, tstop, state, next_state, transition, censored) |> 
+        dplyr::select(study_id, tstart, tstop, state, next_state, transition, contains("censored"), everything()) |> 
         dplyr::ungroup() |>
+        dplyr::mutate(transition = as.factor(transition)) 
+
+
+    # --- 2.2) Deal with instant transitions ---
+        # Relevant cases:
+            # 2.1) mv:no -> mv:yes
+                # If patient has an instant transition from mv:no to mv:yes at time 0, remove this transition
+                # Thereby, the patient just starts with mv:yes at time 0
+            # 2.2) hospital -> discharge
+                # These only appear for patients that have mv:no and are then discharged from icu and hospital at the same time
+                # For now, we filter these patients. Use instant_discharge variable to ensure the are actually the cases we expect them to be 
+        # Help: If instant transitions are of interest, stop after ungroup statement and run the following code:
+            # patient_transitions |> dplyr::filter(tstart == tstop) |> dplyr::summarise(.by = c(transition, censored, censored_type1, censored_type3, instant_discharge), n = dplyr::n())
+            # patient_transitions |> dplyr::filter(tstart == tstop, transition == "hospital -> discharge") |> View()
+    patient_transitions = patient_transitions |> 
         dplyr::filter(
-            !(tstart == 0 & tstop == 0) # Removed rendundancy at t = 0
+            # 2.1) mv:no -> mv:yes:
+            !(transition == "mv:no -> mv:yes" & tstart == 0 & tstop == 0),
+            # 2.2) hospital -> discharge
+            !(transition == "hospital -> discharge" & instant_discharge == TRUE)
         )
-    
+
+    # --- 3) Add status variable 
+    # status = 1 if transition is observed, 0 if censored
+    # NOTE: If a patient is censored, only their last transition is censored, all previous transitions are observed
+    patient_transitions = patient_transitions |> 
+        dplyr::mutate(
+            status = dplyr::if_else(next_state == "censored", 0, 1)
+        )
+
+    # Check that there are no instant transitions left
+    has_instant_transitions = patient_transitions |> dplyr::filter(tstart == tstop) |> nrow() != 0
+    assertthat::assert_that(!has_instant_transitions, msg = "There remain instant transitions in the data frame. Please handle them before proceeding.")
+
+    # Check that no transition from censored state to another
+    transition_from_cens = patient_transitions |> 
+        dplyr::filter(grepl("censored", transition)) |> 
+        dplyr::summarise(.by = transition, n = dplyr::n()) |> 
+        dplyr::mutate(transition_from_cens = grepl("^censored", transition)) |> 
+        dplyr::summarise(error = any(transition_from_cens)) 
+    assertthat::assert_that(!transition_from_cens$error, msg = "There are transitions from censored state. This should not happen.")
+
+
+    # --- 5) Rename columns ---
+    # NOTE: As last step to ensure that all previous steps work with the original column names
+    patient_transitions = patient_transitions |> 
+        dplyr::rename_with(.fn = ~ rename_mapping |> unlist() |> unname(), .cols = names(rename_mapping))
+
     return(patient_transitions)
 }
 
@@ -65,15 +133,6 @@ get_state = function(
         state_mapping 
     ){
     return(state_mapping[event_type] |> unlist() |> unname())
-}
-
-get_absorbing_index = function(event_type, absorbing_states){
-    return(min(which(event_type %in% absorbing_states)))
-}
-
-get_absorbing_time = function(event_type, time, absorbing_states){
-    absorbing_state_index = get_absorbing_index(event_type, absorbing_states)
-    return(time[absorbing_state_index])
 }
 
 
