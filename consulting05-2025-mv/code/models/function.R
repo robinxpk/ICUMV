@@ -82,10 +82,10 @@ create_model_df =  function(
 
     # --- 2.2) Deal with instant transitions ---
         # Relevant cases:
-            # 2.1) mv:no -> mv:yes
+            # 2.2.a) mv:no -> mv:yes
                 # If patient has an instant transition from mv:no to mv:yes at time 0, remove this transition
                 # Thereby, the patient just starts with mv:yes at time 0
-            # 2.2) hospital -> discharge
+            # 2.2.b) hospital -> discharge
                 # These only appear for patients that have mv:no and are then discharged from icu and hospital at the same time
                 # For now, we filter these patients. Use instant_discharge variable to ensure the are actually the cases we expect them to be 
         # Help: If instant transitions are of interest, stop after ungroup statement and run the following code:
@@ -93,11 +93,19 @@ create_model_df =  function(
             # patient_transitions |> dplyr::filter(tstart == tstop, transition == "hospital -> discharge") |> View()
     patient_transitions = patient_transitions |> 
         dplyr::filter(
-            # 2.1) mv:no -> mv:yes:
-            !(transition == "mv:no -> mv:yes" & tstart == 0 & tstop == 0),
-            # 2.2) hospital -> discharge
-            !(transition == "hospital -> discharge" & instant_discharge == TRUE)
+            # 2.2.a) mv:no -> mv:yes:
+            # Filter these transitions
+            !(transition == "mv:no -> mv:yes" & tstart == 0 & tstop == 0)
         )
+    
+        # 2.2.b) hospital -> discharge
+        # Filter these patients
+    instant_transitions = patient_transitions |>
+        dplyr::filter(
+            transition == "hospital -> discharge" & instant_discharge == TRUE
+        ) |> 
+        dplyr::summarise(.by = study_id)
+    patient_transitions = patient_transitions |> dplyr::filter(!study_id %in% instant_transitions$study_id)
 
     # --- 3) Add status variable 
     # status = 1 if transition is observed, 0 if censored
@@ -125,6 +133,7 @@ create_model_df =  function(
     patient_transitions = patient_transitions |> 
         dplyr::rename_with(.fn = ~ rename_mapping |> unlist() |> unname(), .cols = names(rename_mapping))
 
+    message(paste0("Removed ", nrow(instant_transitions), " patients with instant transitions."))
     return(patient_transitions)
 }
 
