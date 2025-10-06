@@ -8,10 +8,10 @@ source("consulting05-2025-mv/code/models/function.R")
 refit_model = TRUE
 draw_subsample = FALSE
 n_subsample = 1000
-model_filename = "consulting05-2025-mv/code/models/dumps/ps_pam.RDS"
+model_filename = "consulting05-2025-mv/code/models/dumps/discrete_time_model.rds"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
-patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
+patient_long = readRDS("consulting05-2025-mv/code/dumps/patient_long.RDS")
 patient_transitions = create_model_df(
     patient_long,
     rename_mapping = list(
@@ -19,7 +19,10 @@ patient_transitions = create_model_df(
             "state" = "from",
             "next_state" = "to"
         )
-    ) 
+    ) |> 
+    dplyr::mutate(
+        transition = dplyr::if_else(grepl("censored", transition), "cens", transition)
+    )
 
 # Use pammtools to add counterfactual transitions for every id 
 patient_transitions = patient_transitions |>     
@@ -67,8 +70,8 @@ if (refit_model) {
     pam = pammtools::pamm(
         formula = ped_status ~ s(tend, by = transition) + transition + age + strata(sex), 
         data = ped,
-        method = "REML"
-        # engine = "bam"
+        method = "fREML",
+        engine = "bam"
         # gamma = 1.2
     )
     # # Using mgcv package (equivalent)
@@ -96,9 +99,9 @@ if (refit_model) {
     #     offset = offset,
     #     sp = sp
     # )
-    # saveRDS(pam, file = model_filename)
+    saveRDS(pam, file = model_filename)
 }
-# pam = readRDS(file = model_filename)
+pam = readRDS(file = model_filename)
 summary(pam)
 plot(pam)
 
