@@ -16,7 +16,7 @@ load_data = function(
     # Patient is censored after 60 days from icu_admission_date
 
     ################################################## ICU ################################################## 
-    # icu = haven::read_sas(paste0(sas_data_path, "icuinfo.sas7bdat"), encoding = sas_encoding) 
+    icu = haven::read_sas(paste0(sas_data_path, "icuinfo.sas7bdat"), encoding = sas_encoding) 
         # # Fix colnames
         # rename_cols(rename_list = patient_rename_list) |> 
         # # Fix data encoding
@@ -30,6 +30,32 @@ load_data = function(
     patient = haven::read_sas(paste0(sas_data_path, "patientinfo.sas7bdat"), encoding = sas_encoding) |> 
         # Fix colnames
         rename_cols(rename_list = patient_rename_list) 
+
+    ################################################## DAILY ################################################## 
+    # Data set containing info on the first 12 day in the ICU for each patient
+    # Reduce to first 4 days 
+    # Variables of interest:
+        # - study_day: rename to time!
+        # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
+            # Variable: oral_nutrition_yn 
+            # TODO: Put into categorical variable: oral, parenteral, missing 
+        # - number of days with protein intake < 0.8 g/kg day 
+            # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
+            # TODO: totalprotein / kg
+        # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
+            # Variable: totalcalories !! RENAME
+        # - number of days with propofol therapy between days 0-4 post admission
+            # Variable: propofol_yn (25 missing)
+        # - weight: use for "per kg" variables
+    daily = haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |> 
+        # Fix colnames
+        rename_cols(rename_list = daily_rename_list) |> 
+        # Reduce to first 4 days
+        dplyr::filter(
+            time <= 4
+        ) 
+
+
     # Need to extend the column names to exclude from the orig_ prefix before proceeding
     excluded_cols_for_orig_prefix = c(excluded_cols_for_orig_prefix, patient |> dplyr::select(contains("date")) |> names())
     patient = patient |> 
@@ -214,6 +240,7 @@ load_data = function(
     # Create own new variables
     # NOTE: ALL durations are (date - date + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
     patient = patient |> 
+        # Variables regarding times and censorings
         dplyr::mutate(
             mv_discontinued_date = dplyr::case_when(
                 # A patient can only be MV'd during his stay on the icu
@@ -389,9 +416,9 @@ load_data = function(
                 !is.na(mv_start_date) & is.na(mv_discontinued_date) ~ pmin(as.numeric(difftime(end_of_icu_date, mv_start_date, units = "days")) + 1, icu_days),
                 is.na(mv_start_date) & is.na(mv_discontinued_date) ~ 0,
                 TRUE ~ NA
-            ),
+            )
         ) 
-    # # Usually only this subset of variables is relevant:
+    # Usually only this subset of variables is relevant:
     # test = patient |> 
     #     dplyr::select(
     #         year, study_id,
@@ -400,6 +427,7 @@ load_data = function(
     #         end_of_icu_event, end_of_obs_event, icu_censored, censored
     #     ) 
     # summary(test)
+
 
     # Filter those who did not spend at least mindays_icu days in icu
     removed_patient = patient |> 
@@ -810,8 +838,6 @@ load_data = function(
     has_time_larger_censor_horizon = (patient |> dplyr::filter(dplyr::if_any(ends_with("_time"), ~ .x > censor_horizon)) |> nrow()) != 0
     assertthat::assert_that(!has_time_larger_censor_horizon, msg = paste0("At least one time variable is larger than the censoring horizon of ", censor_horizon, " days."))
 
-
-    browser()
     patient = patient |>
         # TODO: Comment following line for more info in output df if needed
         dplyr::select(-c(contains("_date"), contains("_event"), contains("_auxiliary"))) |> 
@@ -850,25 +876,26 @@ load_data = function(
     # Long format ---
     patient_long = patient |> 
         tidyr::pivot_longer(
-            cols = c(
-                # Course of a patient is fully described by:
-                    # 1) Hospital admission date: Date when we start recording his journey
-                    # 2) ICU admission date: Date when he is admitted to icu. This is where t = 0 
-                    # 3) optional: Start date of MV 
-                    # 4) optional: Date when MV discontinued
-                    # 5) icu discharge or death date: Date when person leaves icu (dead or alive...) and our consideration stops
-                    # 6) optional: hospital discharge date: Date when patient leaves hospital
-                # Thus, we can elongate the whole df, filling an event_date column with each of these dates and we just drop rows where event_date is NA
-                # Thereby, we drop events that did not happend anyway resulting in a correctly ordered patient journey. Then, mutate the date to be t = 0 for icu_admission_date
-                # "hospital_admission_time",  # step 1)
-                "icu_admission_time",       # step 2)
-                "mv_start_time",            # step 3)
-                "mv_discontinued_time",     # step 4)
-                "icu_discharge_time",       # step 5).1
-                "death_time",               # step 5).2
-                "hospital_discharge_time",   # step 6)
-                "censored_time"            # step 7) time when observation is censored (if ever)
-            ),
+            # cols = c(
+            #     # Course of a patient is fully described by:
+            #         # 1) Hospital admission date: Date when we start recording his journey
+            #         # 2) ICU admission date: Date when he is admitted to icu. This is where t = 0 
+            #         # 3) optional: Start date of MV 
+            #         # 4) optional: Date when MV discontinued
+            #         # 5) icu discharge or death date: Date when person leaves icu (dead or alive...) and our consideration stops
+            #         # 6) optional: hospital discharge date: Date when patient leaves hospital
+            #     # Thus, we can elongate the whole df, filling an event_date column with each of these dates and we just drop rows where event_date is NA
+            #     # Thereby, we drop events that did not happend anyway resulting in a correctly ordered patient journey. Then, mutate the date to be t = 0 for icu_admission_date
+            #     # "hospital_admission_time",  # step 1)
+            #     "icu_admission_time",       # step 2)
+            #     "mv_start_time",            # step 3)
+            #     "mv_discontinued_time",     # step 4)
+            #     "icu_discharge_time",       # step 5).1
+            #     "death_time",               # step 5).2
+            #     "hospital_discharge_time",   # step 6)
+            #     "censored_time"            # step 7) time when observation is censored (if ever)
+            # ),
+            cols = ends_with("time"),
             names_to = "event_type", 
             names_pattern = "(.*)_time",
             values_to = "time"
@@ -903,6 +930,24 @@ load_data = function(
     assertthat::assert_that(!NAs_in_completed_mv_duration, msg = "NAs in completed_mv_duration")
 
 
+    # browser()
+    # TODO
+    ## 1) Filters and asserts for daily data? Like filter missing patients with missing info? 
+
+    ## 2) Assert cases for daily
+
+    ## 3) Create additional variables of interest 
+        # 3.1) Merge daily and patient long
+        # Note: Add to LONG format because new variables may be time-varying
+        # patient_long |> 
+        #     dplyr::left_join(
+        #         daily |> dplyr::select(study_id, time, weight),
+        #         by = c("study_id", "time")
+        #     )
+        # 3.2) Create new variables based on merged data
+
+    ## 4) Assert Cases for newly created variables
+ 
 
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
     saveRDS(patient_long, file = "consulting05-2025-mv/data/patient_long.Rds")
