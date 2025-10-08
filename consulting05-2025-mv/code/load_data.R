@@ -278,6 +278,7 @@ load_data = function(
                         icu_discharge_date - icu_admission_date + 1 <= censor_horizon ~ "icu_discharge",
                         TRUE ~ NA
                     ),
+                    is.na(mv_discontinued_date) & !is.na(icu_discharge_date) ~ "censored", # If mv was never discontinued, we censor the patient at icu_discharge_date
                     is.na(death_date) & is.na(icu_discharge_date) ~ "censored",
                     TRUE ~ NA
                 )
@@ -810,6 +811,7 @@ load_data = function(
     assertthat::assert_that(!has_time_larger_censor_horizon, msg = paste0("At least one time variable is larger than the censoring horizon of ", censor_horizon, " days."))
 
 
+    browser()
     patient = patient |>
         # TODO: Comment following line for more info in output df if needed
         dplyr::select(-c(contains("_date"), contains("_event"), contains("_auxiliary"))) |> 
