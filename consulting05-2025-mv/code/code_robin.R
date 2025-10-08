@@ -1,30 +1,41 @@
+source("consulting05-2025-mv/code/load_data.R")
+load_data()
 # Set option to have nice terminal data.frame display
 options(tibble.print_min = 10, tibble.print_max = 20)
 
-
-get_state = function(event_type){
-    return(state_mapping[event_type] |> unlist() |> unname())
-}
-
-get_absorbing_index = function(event_type, absorbing_states){
-    return(min(which(event_type %in% absorbing_states)))
-}
-
-get_absorbing_time = function(event_type, time, absorbing_states){
-    absorbing_state_index = get_absorbing_index(event_type, absorbing_states)
-    return(time[absorbing_state_index])
-}
-
-
 patient = readRDS("consulting05-2025-mv/data/patient.Rds")
-
+patient_old = readRDS("consulting05-2025-mv/data/patient_full_dates.Rds")
+# Patients with mv_duration < 1; which gave motivation to remove those patients
+patient_old |> dplyr::filter(mv_duration < 1) |> nrow()
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
+patient_long_old = readRDS("consulting05-2025-mv/data/patient_long_full_dates.Rds")
+# Patients with exactly the same date and time. These would cause the issue of instant transitions
+patient_long_old |> dplyr::summarise(.by = time, n = dplyr::n()) |> dplyr::filter(n > 1, time >= 1)
 
-### Baseline Model
-# (As in lecture)
-## Assumptions: 
-#
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+###################################################### old stuff ######################################################
 # 1) To handle cases where mv_discontinued are set to the same time points as death / icu_discharge:
 #   Remove lines with the same time point as the absorbing state:
 # 2) Also, only consider the duration in the icu. Thus, we need to cut all potential events following an absorbing state
@@ -32,27 +43,27 @@ patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
 #   For death in icu, this is easier because no other events will follow
 # TODO: Somehow put this into the patient_long creation. Not sure how, yet...
 absorbing_states = c("icu_discharge", "death")
-reduced_patient_long = patient_long |> 
-    dplyr::group_by(study_id) |> 
-    # Create index after which no more events are considered as the absorbing event took place
-    dplyr::mutate(
-        index = dplyr::row_number(),
-        absorbing_index = get_absorbing_index(event_type, absorbing_states)
-    ) |> 
-    # Remove all rows that have the same event time as the absorbing states BUT are non-absorbing states
-    dplyr::filter(
-        # 1) Deal with instant transitions:
-        time != get_absorbing_time(event_type, time, absorbing_states) # Keep all rows that have different event times than the absorbing states
-        | event_type %in% absorbing_states, # Keep the absorbing states
-        # 2) Deal with events after absorbing states
-        #   NOTE: Put this into extra filter statement to ensure dplyr::row_number() is not being funny
-        index <= absorbing_index,
-        # 3) Remove hospital_admission:
-        event_type != "hospital_admission"
-    ) |> 
-    dplyr::ungroup() |> 
-    dplyr::select(-c(index, absorbing_index))
-
+# reduced_patient_long = patient_long |> 
+#     dplyr::group_by(study_id) |> 
+#     # Create index after which no more events are considered as the absorbing event took place
+#     dplyr::mutate(
+#         index = dplyr::row_number(),
+#         absorbing_index = get_absorbing_index(event_type, absorbing_states)
+#     ) |> 
+#     # Remove all rows that have the same event time as the absorbing states BUT are non-absorbing states
+#     dplyr::filter(
+#         # 1) Deal with instant transitions:
+#         time != get_absorbing_time(event_type, time, absorbing_states) # Keep all rows that have different event times than the absorbing states
+#         | event_type %in% absorbing_states, # Keep the absorbing states
+#         # 2) Deal with events after absorbing states
+#         #   NOTE: Put this into extra filter statement to ensure dplyr::row_number() is not being funny
+#         index <= absorbing_index,
+#         # 3) Remove hospital_admission:
+#         event_type != "hospital_admission"
+#     ) |> 
+#     dplyr::ungroup() |> 
+#     dplyr::select(-c(index, absorbing_index))
+reduced_patient_long = create_model_df(patient_long)
 
 # NOTE: icu_admission and mv_discontinued represent both the same state: icu without mv
 reduced_patient_long$event_type |> unique()

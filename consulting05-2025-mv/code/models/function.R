@@ -133,6 +133,11 @@ create_model_df =  function(
     patient_transitions = patient_transitions |> 
         dplyr::rename_with(.fn = ~ rename_mapping |> unlist() |> unname(), .cols = names(rename_mapping))
 
+    # TODO: Remove this and deal with it after asking Wolfgang how to handle these cases
+    error_ids = patient_transitions |> dplyr::filter(transition == "mv:yes -> hospital") |> dplyr::summarise(.by = id)
+    patient_transitions = patient_transitions |> dplyr::filter(!id %in% error_ids$id)
+    message(paste0("TODO: Remove the filter where mv:yes -> hospital is removed. Removed "), error_ids |> nrow(), " patients.")
+
     message(paste0("Removed ", nrow(instant_transitions), " patients with instant transitions."))
     return(patient_transitions)
 }
