@@ -76,13 +76,6 @@ patient_rename_list = list(
     "DaysToHospDischargeAlive" = "time_to_hospital_discharge_alive"
 )
 
-daily_rename_list = list(
-    "study_day" = "time",
-    "oral_nutrition_yn" = "nutrition_route",
-    "totalprotein" = "total_protein",
-    "totalcalories" = "total_calories",
-    "propofol" = "has_propofol"
-)
 
 excluded_cols_for_orig_prefix = c(
     # Add all date columns in code using contains("date"); These are dates we will use as is such that the orig_ prefix is not useful on these
@@ -125,3 +118,24 @@ patient_encoding_triplets = list(
 )
 
 
+################################################################################################################################
+###################################################### DAILY ###################################################################
+################################################################################################################################
+daily_rename_list = list(
+    "study_day" = "time",
+    "weight" = "weight_kg",
+    "oral_nutrition_yn" = "has_oral_nutrition",
+    "totalprotein" = "total_protein_g",
+    "totalcalories" = "total_calories_kcal",
+    "daily_kcal_presc" = "goal_calories_kcal"
+)
+relevant_variables_daily = c(
+    "study_id", 
+    "time", 
+    "has_oral_nutrition",
+    "total_protein_g",
+    "total_calories_kcal",
+    "goal_calories_kcal",
+    "propofol",
+    "weight_kg"
+)
