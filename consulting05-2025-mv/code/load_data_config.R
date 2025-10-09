@@ -106,6 +106,7 @@ patient_encoding_triplets = list(
     list(col = "combined_id", type = "factor", lookup_list = NULL),
     list(col = "sistersite", type = "factor", lookup_list = sistersite_codes),
     list(col = "sex", type = "factor", lookup_list = list("1" = "male", "2" = "female")),
+    list(col = "year", type = "factor", lookup_list = NULL),
     list(col = "primary_diagnosis", type = "factor", lookup_list = primary_diagnosis_codes), 
     list(col = "admission_type", type = "factor", lookup_list = list("1" = "medical", "2" = "surgical elective", "3" = "surgical emergency")), 
     list(col = "orig_has_mv_before_icu", type = "factor", lookup_list = list("1" = TRUE, "0" = FALSE)),

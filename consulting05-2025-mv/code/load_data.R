@@ -926,8 +926,28 @@ load_data = function(
     # Reduce daily to the relevant variables to not clutter the output df 
     daily = daily |> 
         dplyr::select(dplyr::all_of(relevant_variables_daily))
+
+    # TODO: Improve this or find other solution
+    # Missing variables of interst 
+    # 1) Fit models
+    protein_impute = lm(total_protein_g ~ splines::bs(total_calories_kcal), data = daily)
+    calories_impute = lm(total_calories_kcal ~ splines::bs(goal_calories_kcal), data = daily)
+
+    # 2) Impute values
+    daily = daily |> 
+        dplyr::mutate(
+            total_calories_kcal = dplyr::if_else(is.na(total_calories_kcal), predict(calories_impute, newdata = data.frame(goal_calories_kcal = goal_calories_kcal)), total_calories_kcal),
+            total_protein_g = dplyr::case_when(
+                is.na(total_protein_g) ~ predict(protein_impute, newdata = data.frame(total_calories_kcal = total_calories_kcal)), 
+                total_protein_g < -1 ~ predict(protein_impute, newdata = data.frame(total_calories_kcal = total_calories_kcal)),
+                TRUE ~ total_protein_g
+            )
+        )
+
+
     # Create / fix variables of interest
     daily = daily |> 
+        # TODO: Check that no NAs
         dplyr::mutate(
             nutrition_route = as.factor(dplyr::case_when(
                 has_oral_nutrition == 1 ~ "oral",
@@ -963,8 +983,21 @@ load_data = function(
             low_calorie_day_ratio_tv = n_days_low_calories_tv / n_days_calories_measured,
 
             .by = study_id
-        ) |> 
-        dplyr::select(study_id, time, nutrition_route, contains("_tv")) 
+        )
+
+    # MAYBE: Impute missing values using total_calories or goal_calories? And then put probability of having reaching the limit? 
+    # Add probability to days; maybe also include disease or something? Not sure... Also, how does that behave with future model I fit? Do I need to consider the uncertainty somehow? (Bayes? lol)
+    # Use imputation (paper) and then argue that the resulting error is not too relavent bc relatively little number of cases have missing info BUT can I quantify this error somehow? Espeically the error on top of the final result? 
+    # ISSUE: Some total_protein_g values are unreasonably low, I guess... 
+    # That is, some values are below 1 while total_calories_kcal are well above 500. Wtf.. 
+    # Idea FOR NOW: Also impute these values which seem rather odd BECAUSE these are pretty low...
+    # Check:  daily |> dplyr::mutate(low = total_protein_g < 1) |> ggplot(aes(x = total_calories_kcal, y = total_protein_g, color = nutrition_route)) + geom_point() + facet_wrap(~low, scales = "free")
+
+    # TODO: REMOVE:
+    # For now, filter IDs where protein_g or calories are missing
+
+
+
     
     # TODO: Check that no CATEGORICAL variable has NA 
 
@@ -986,13 +1019,7 @@ load_data = function(
     ## 3) Create additional variables of interest 
         # 3.1) Merge daily and patient long
         # Note: Add to LONG format because new variables may be time-varying
-        # patient_long |> 
-        #     dplyr::left_join(
-        #         daily |> dplyr::select(study_id, time, weight),
-        #         by = c("study_id", "time")
-        #     )
         # Because not all study_id, time combinatios may exist in the patient_long data set, use LOCF join
-        daily_info_not_in_patient_long = setdiff(names(daily), names(patient_long))
         patient_info_not_in_daily = setdiff(names(patient_long), names(daily))
 
         patient_long = patient_long |> 
@@ -1011,26 +1038,27 @@ load_data = function(
             # Not sure if this might fill NAs where observations are actually missing
 
         # 3.2) Create new variables based on merged data
-        browser()
-        ### TODO: Change ratio to some informative measure accoutning for how much information is contained in the used ratio!
-        # Add variable summarizing the first 4 days
-        patient_long |> 
-            # 
-            dplyr::mutate(
-                # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
-                    # Variable: oral_nutrition_yn 
-                    # TODO: Put into categorical variable: oral, parenteral, missing 
-                nutrition_route = 
-                # - number of days with protein intake < 0.8 g/kg day 
-                    # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
-                    # TODO: totalprotein / kg
-                # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
-                    # Variable: totalcalories !! RENAME
-                # - number of days with propofol therapy between days 0-4 post admission
-                    # Variable: propofol_yn (25 missing)
-                # - weight: use for "per kg" variables
-            )
-        
+        # ### TODO: Change ratio to some informative measure accoutning for how much information is contained in the used ratio!
+        # # Add variable summarizing the first 4 days
+        # patient_long |> 
+        #     # 
+        #     dplyr::mutate(
+        #         # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
+        #             # Variable: oral_nutrition_yn 
+        #             # TODO: Put into categorical variable: oral, parenteral, missing 
+        #         nutrition_route = 
+        #         # - number of days with protein intake < 0.8 g/kg day 
+        #             # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
+        #             # TODO: totalprotein / kg
+        #         # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
+        #             # Variable: totalcalories !! RENAME
+        #         # - number of days with propofol therapy between days 0-4 post admission
+        #             # Variable: propofol_yn (25 missing)
+        #         # - weight: use for "per kg" variables
+        #     )
+    remove = patient_long |> dplyr::filter(is.na(total_protein_g) | is.na(total_calories_kcal)) |> dplyr::summarise(.by = study_id)
+    patient = patient |> dplyr::filter(!study_id %in% remove$study_id)
+    patient_long |> dplyr::filter(!study_id %in% remove$study_id)
 
 
     ## 4) Assert Cases for newly created variables

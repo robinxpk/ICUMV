@@ -174,3 +174,4 @@ write_log = function(msg, target_dir, log_file_name, log_file_encoding, open = "
       writeLines(as.character(msg), con)
     }) 
 }
+

@@ -1,7 +1,6 @@
 # Load libraries and functions
 library(survival)
 library(ggplot2)
-setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
 # Variables
@@ -56,7 +55,7 @@ if (draw_subsample){
 
 ped = pammtools::as_ped(
     data = patient_transitions,
-    formula = Surv(tstart, tstop, status) ~ age + sex, # The usual dot-notation does not work here. Not sure why
+    formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration,  # + RANDOM EFFECT (FRAILTY)
     transition = "transition",
     id = "id",
     cut = seq(from = 0, to = 60, by = 1)
@@ -68,22 +67,11 @@ head(ped)
 if (refit_model) {
     # # Using pammtools (ensures ped format and selects family)
     pam = pammtools::pamm(
-        formula = ped_status ~ s(tend, by = transition) + transition + age + strata(sex), 
+        formula = ped_status ~ s(tend, by = transition) + transition + nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + strata(year) + apache_score + strata(primary_diagnosis) + strata(admission_type) + age + strata(sex) + bmi + completed_mv_duration,  # + RANDOM EFFECT (FRAILTY)
         data = ped,
         method = "fREML",
         engine = "bam"
-        # gamma = 1.2
     )
-    # # Using mgcv package (equivalent)
-    # # Note: Use bam for large data sets, but gam if bam leads to odd results. 
-    #     # In essence: bam is less accurate, but more efficient function
-    # gam = mgcv::gam(
-    #     formula = ped_status ~ s(tend) + s(tend, by = transition, bs = "ps") + transition + age + strata(sex), 
-    #     data = ped,
-    #     method = "REML",
-    #     family = poisson(),
-    #     offset = offset
-    # )
     saveRDS(pam, file = model_filename)
 }
 pam = readRDS(file = model_filename)
@@ -92,16 +80,28 @@ plot(pam)
 
 # Visualization of hazard / trans_probs
 # Generate new data for plotting / prediction
-mv_dur_alpha = 0.025
-gender = "male" # gender: male, female, c(male, female)
+ci_alpha = 0.025
+ref_gender = as.factor("male") # gender: male, female, c(male, female)
+ref_year = as.factor("2009")
+ref_admission_type = as.factor("medical")
+ref_nutrition_route = as.factor("oral")
 # NOTE: Viz separately for sex to reduce number of plots (for now, focus on males)
 ndf = pammtools::make_newdata(
         ped, 
         tend = unique(ped$tend), 
         transition = unique(ped$transition),
+        nutrition_route = ref_nutrition_route,
+        n_days_low_protein_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+        n_days_low_calories_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T), 
+        n_days_propofol_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+        year = ref_year,
+        apache_score = mean(apache_score, na.rm = T),
+        primary_diagnosis = unique(ped$primary_diagnosis),
+        admission_type = ref_admission_type,
+        bmi = mean(ped$bmi),
+        completed_mv_duration = mean(completed_mv_duration), 
         age = mean(ped$age),
-        mv_duration = c(quantile(ped$mv_duration, prob = mv_dur_alpha), median(ped$mv_duration), quantile(ped$mv_duration, prob = 1 - mv_dur_alpha)),
-        sex = gender
+        sex = ref_gender
     ) |> 
     dplyr::arrange(sex, transition, tend) 
 # Add plot relevant values (transitions_probs and hazard) and tidy the data frame
