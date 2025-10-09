@@ -930,7 +930,7 @@ load_data = function(
     assertthat::assert_that(!NAs_in_completed_mv_duration, msg = "NAs in completed_mv_duration")
 
 
-    # browser()
+    browser()
     # TODO
     ## 1) Filters and asserts for daily data? Like filter missing patients with missing info? 
 
@@ -944,6 +944,23 @@ load_data = function(
         #         daily |> dplyr::select(study_id, time, weight),
         #         by = c("study_id", "time")
         #     )
+        # Because not all study_id, time combinatios may exist in the patient_long data set, use LOCF join
+        daily_info_not_in_patient_long = setdiff(names(daily), names(patient_long))
+
+        test = patient_long |> 
+            dplyr::full_join(
+                daily |> dplyr::select(study_id, time, weight),
+                # daily |> dplyr::select(study_id, time, daily_info_not_in_patient_long),
+                by = c("study_id", "time"),
+                suffix = c("", "_daily")
+            ) |> 
+            dplyr::arrange(study_id, time) |> 
+            dplyr::group_by(study_id) |> 
+            # Fill now missing entries with above value. 
+            # NOTE: All subjects have an event at time = 0 and daily starts at 1 s.t. all patients have one row to copy from
+            tidyr::fill(.direction = "down", icu_id) |> 
+            dplyr::ungroup() 
+
         # 3.2) Create new variables based on merged data
 
     ## 4) Assert Cases for newly created variables
