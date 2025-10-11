@@ -6,8 +6,9 @@ source("consulting05-2025-mv/code/models/function.R")
 # Variables
 refit_model = TRUE
 draw_subsample = FALSE
-n_subsample = 1000
+n_subsample = 100
 model_filename = "consulting05-2025-mv/code/models/dumps/discrete_time_model.Rds"
+model_filename_woRE = "consulting05-2025-mv/code/models/dumps/discrete_time_model_woRE.Rds"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
@@ -55,66 +56,94 @@ if (draw_subsample){
 
 ped = pammtools::as_ped(
     data = patient_transitions,
-    formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration,  # + RANDOM EFFECT (FRAILTY)
+    formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration + icu_id,  # + RANDOM EFFECT (FRAILTY)
     transition = "transition",
     id = "id",
     cut = seq(from = 0, to = 60, by = 1)
 ) 
 ped$transition = factor(ped$transition, levels = unique(ped$transition))
-head(ped)
-
 
 if (refit_model) {
     # # Using pammtools (ensures ped format and selects family)
-    pam = pammtools::pamm(
-        formula = ped_status ~ s(tend, by = transition) + transition + nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + strata(year) + apache_score + strata(primary_diagnosis) + strata(admission_type) + age + strata(sex) + bmi + completed_mv_duration,  # + RANDOM EFFECT (FRAILTY)
+    # mdl = pammtools::pamm(
+    #     formula = ped_status ~ s(tend, by = transition, bs = "tp") + transition +  
+    #                             # Time varying variables
+    #                             n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration + # Numerical
+    #                             # Time constant variables
+    #                             nutrition_route + year + primary_diagnosis + admission_type + sex +     # Factor / Categorical
+    #                             apache_score + age + bmi +                                              # Numerical
+    #                             # FRAILTY: Random ICU Effect
+    #                             s(icu_id, bs = "re"),  
+    #     data = ped,
+    #     method = "REML",
+    #     engine = "gam"
+    # )
+    mdl = mgcv::bam(
+        formula = ped_status ~ s(tend, by = transition, bs = "cr") + # bs = "tp" vs. bs = "cr"? Seems to be data set size related. See: Wood - GAMs p. 219
+                                transition +  
+                                # Time varying variables
+                                n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +   # Numerical
+                                # Time constant variables
+                                nutrition_route + year + primary_diagnosis + admission_type + sex +                             # Factor / Categorical
+                                apache_score + age + bmi +                                                                      # Numerical
+                                # Random ICU Effect (frailty)
+                                s(icu_id, bs = "re"),  
+        family = binomial(),
+        # Gompertz: 
+        # family = binomial(link = "cloglog"),
         data = ped,
-        method = "fREML",
-        engine = "bam"
+        method = "REML" # TODO: fREML vs REML? 
     )
-    saveRDS(pam, file = model_filename)
+    saveRDS(mdl, file = model_filename)
 }
-pam = readRDS(file = model_filename)
-summary(pam)
-plot(pam)
+mdl = readRDS(file = model_filename)
+woRE= readRDS(file = model_filename_woRE)
+summary(mdl)
 
 # Visualization of hazard / trans_probs
 # Generate new data for plotting / prediction
 ci_alpha = 0.025
-ref_gender = as.factor("male") # gender: male, female, c(male, female)
-ref_year = as.factor("2009")
-ref_admission_type = as.factor("medical")
-ref_nutrition_route = as.factor("oral")
+# ref_gender = as.factor("male") # gender: male, female, c(male, female)
+# ref_year = as.factor("2009")
+# ref_admission_type = as.factor("medical")
+# ref_nutrition_route = as.factor("oral")
+
+# Reduce transitions to only contain transitions into new state
+observed_transitions = unique(ped$transition)
+transition_str_len = unique(nchar(as.character(observed_transitions)))
+transitions_to_new_state = observed_transitions[!substr(observed_transitions, 1, 1) == substr(observed_transitions, transition_str_len, transition_str_len)]
+
 # NOTE: Viz separately for sex to reduce number of plots (for now, focus on males)
 ndf = pammtools::make_newdata(
         ped, 
         tend = unique(ped$tend), 
-        transition = unique(ped$transition),
-        nutrition_route = ref_nutrition_route,
+        transition = transitions_to_new_state,
+        nutrition_route = unique(ped$nutrition_route),
         n_days_low_protein_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
         n_days_low_calories_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T), 
         n_days_propofol_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
-        year = ref_year,
+        year = unique(ped$year),
         apache_score = mean(apache_score, na.rm = T),
         primary_diagnosis = unique(ped$primary_diagnosis),
-        admission_type = ref_admission_type,
+        admission_type = unique(ped$admission_type),
         bmi = mean(ped$bmi),
         completed_mv_duration = mean(completed_mv_duration), 
         age = mean(ped$age),
-        sex = ref_gender
+        sex = unique(ped$sex) 
     ) |> 
     dplyr::arrange(sex, transition, tend) 
 # Add plot relevant values (transitions_probs and hazard) and tidy the data frame
+# NOTE: If error due to "new factor", check pam$xlevels as model most likely did not use information of the data
 ndf = ndf |> 
     dplyr::group_by(transition) |> 
     dplyr::arrange(transition, tend) |>
     pammtools::add_hazard(
-        pam,
+        mdl,
         ci = TRUE
     ) |> 
     pammtools::add_trans_prob(
-        pam,
-        # ci = TRUE # Somehow the CIs no longer work?
+        mdl,
+        # ci = TRUE, # Somehow the CIs no longer work?
     )  |> 
     tidyr::separate(transition, into = c("from", "to"), sep = "->", remove = FALSE) |>
     dplyr::mutate(
@@ -123,15 +152,29 @@ ndf = ndf |>
         transition_lab = paste(from_lab, "->", to_lab)
     ) 
 
+### Plots
+# TODO: Add CI
+
 # Hazard
 ndf |> 
+    # Add super large identifier for category to get a feeling for how different the results are over all the categorical variables
+    dplyr::mutate(categories = as.factor(paste0(year, sex, primary_diagnosis, admission_type, nutrition_route))) |> 
     ggplot(aes(x = tend)) + 
-    geom_line(aes(y = hazard, color = sex)) + 
+    geom_line(aes(y = hazard, color = categories)) + 
     # geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower, group = mv_duration, fill = mv_duration, color = mv_duration), xmin = 0, xmax = 61, alpha = 0.1, fill = "blue") +
-    facet_wrap(~transition_lab, ncol = 3) 
+    facet_wrap(~transition_lab, ncol = 3) +
+    theme(legend.position = "none")
 
 # Transition Probabilities
 ndf |> 
+    # Add super large identifier for category to get a feeling for how different the results are over all the categorical variables
+    dplyr::mutate(categories = as.factor(paste0(year, sex, primary_diagnosis, admission_type, nutrition_route))) |> 
     ggplot(aes(x = tend)) + 
-    geom_line(aes(y = trans_prob, group = sex, color = sex)) + 
-    facet_wrap(~transition_lab, ncol = 3) 
+    geom_line(aes(y = trans_prob, color = categories)) + 
+    facet_wrap(~transition_lab, ncol = 3) + 
+    theme(legend.position = "none")
+
+# Display of model results? 
+
+
+### Diagnostics
