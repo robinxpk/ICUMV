@@ -14,15 +14,28 @@ load_data = function(
     source("consulting05-2025-mv/code/load_data_config.R")
     source("consulting05-2025-mv/code/load_data_functions.R")
 
-    # !!!! NOTE: 
-    # Patient is censored after 60 days from icu_admission_date
-
     ################################################## ICU ################################################## 
-    icu = haven::read_sas(paste0(sas_data_path, "icuinfo.sas7bdat"), encoding = sas_encoding) 
-        # # Fix colnames
-        # rename_cols(rename_list = patient_rename_list) |> 
+    icu = haven::read_sas(paste0(sas_data_path, "icuinfo.sas7bdat"), encoding = sas_encoding) |> 
+        # Fix colnames
+        rename_cols(rename_list = icu_rename_list) |> 
         # # Fix data encoding
-        # encode_cols(encoding_triplets = patient_encoding_triplets)
+        encode_cols(encoding_triplets = icu_encoding_triplets)
+
+    ################################################## DAILY ################################################## 
+    # Data set containing info on the first 12 day in the ICU for each patient
+    # Reduce to first 4 days 
+    daily = haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |> 
+        # Fix colnames
+        rename_cols(rename_list = daily_rename_list) |> 
+        # time is the renamed study_day which starts counting at 1. We start counting at time = 0. Thus, move time to start at 0 for daily data set, too
+        dplyr::mutate(
+            time = time - 1
+        ) |> 
+        # Reduce to first 4 days
+        dplyr::filter(
+            time <= 3
+        ) |> 
+        encode_cols(encoding_triplets = daily_encoding_triplets)
 
     ################################################## Patient ################################################## 
     # Following fully based on preproc-data Script. 
@@ -32,18 +45,6 @@ load_data = function(
     patient = haven::read_sas(paste0(sas_data_path, "patientinfo.sas7bdat"), encoding = sas_encoding) |> 
         # Fix colnames
         rename_cols(rename_list = patient_rename_list) 
-
-    ################################################## DAILY ################################################## 
-    # Data set containing info on the first 12 day in the ICU for each patient
-    # Reduce to first 4 days 
-    daily = haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |> 
-        # Fix colnames
-        rename_cols(rename_list = daily_rename_list) |> 
-        # Reduce to first 4 days
-        dplyr::filter(
-            time <= 4
-        ) 
-
 
     # Need to extend the column names to exclude from the orig_ prefix before proceeding
     excluded_cols_for_orig_prefix = c(excluded_cols_for_orig_prefix, patient |> dplyr::select(contains("date")) |> names())
@@ -862,7 +863,28 @@ load_data = function(
     is_all_NAs = any(is_all_NAs_df$contains[is_all_NAs_df$check == "na"]) && !any(is_all_NAs_df$contains[is_all_NAs_df$check %in% c("nan", "inf")])
     assertthat::assert_that(is_all_NAs, msg = "During time creation on the patient data set, some NAN or Inf values were created.")
 
-    # Long format ---
+    ### Append ICU data on patient
+    # Reduce ICU data set to relevant columns 
+    icu = icu |> dplyr::select(
+        icu_id, hospital_name, hospital_beds, city, country_id
+    )
+
+    # So far, the relevant columns in icu did not contain any NAs 
+    # General Assert case to check if adding a column introduces NAs: 
+    has_NA_in_any_icu_column = anyNA(icu)
+    assertthat::assert_that(!has_NA_in_any_icu_column, msg = "CAUTION: Selected variables of the icu data set contain NA. So far, this was not the case. Make sure this doesnt break the code!")
+
+    # Left join icu onto patient
+    patient = patient |> 
+        dplyr::left_join(
+            icu,
+            by = "icu_id",
+            suffix = c("", "_from_icu_df")
+        )
+    has_same_names_patient_and_icu = any(stringi::stri_detect_fixed(names(patient), "_from_icu_df"))
+    assertthat::assert_that(!has_same_names_patient_and_icu, msg = "During left_join of icu onto patient, there appeared to be identical column names. Check if this is redundant information and remove or fix the name clash")
+
+    # --- patient long format ---
     patient_long = patient |> 
         tidyr::pivot_longer(
             # cols = c(
@@ -946,12 +968,23 @@ load_data = function(
 
 
     # Create / fix variables of interest
+        # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
+            # Variable: oral_nutrition_yn 
+            # TODO: Put into categorical variable: oral, parenteral, missing 
+        # - number of days with protein intake < 0.8 g/kg day 
+            # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
+            # TODO: totalprotein / kg
+        # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
+            # Variable: totalcalories !! RENAME
+        # - number of days with propofol therapy between days 0-4 post admission
+            # Variable: propofol_yn (25 missing)
+        # - weight: use for "per kg" variables
     daily = daily |> 
         # TODO: Check that no NAs
         dplyr::mutate(
             nutrition_route = as.factor(dplyr::case_when(
-                has_oral_nutrition == 1 ~ "oral",
-                has_oral_nutrition == 0 ~ "parenteral",
+                has_oral_nutrition == TRUE ~ "oral",
+                has_oral_nutrition == FALSE ~ "parenteral",
                 is.na(has_oral_nutrition) ~ "missing",
                 TRUE ~ NA
             )),
@@ -983,7 +1016,10 @@ load_data = function(
             low_calorie_day_ratio_tv = n_days_low_calories_tv / n_days_calories_measured,
 
             .by = study_id
-        )
+        )  
+        # dplyr::select(
+        #     -c(has_oral_nutrition, n_days_protein_measured, n_days_calories_measured)
+        # )
 
     # MAYBE: Impute missing values using total_calories or goal_calories? And then put probability of having reaching the limit? 
     # Add probability to days; maybe also include disease or something? Not sure... Also, how does that behave with future model I fit? Do I need to consider the uncertainty somehow? (Bayes? lol)
@@ -996,72 +1032,56 @@ load_data = function(
     # TODO: REMOVE:
     # For now, filter IDs where protein_g or calories are missing
 
-
-
-    
-    # TODO: Check that no CATEGORICAL variable has NA 
+    # has_NA_in_factor_variable = any(daily |> dplyr::summarise(across(where(is.factor), ~ anyNA(.), .names = "has_NA_{.col}")))
+    # assertthat::assert_that(!has_NA_in_factor_variable, msg = "The DAILY data set contains NAs in a factor variable. This should not be the case. Instead, use factor 'missing' to replace NAs.")
 
     # Clean relevant variables
-                # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
-                    # Variable: oral_nutrition_yn 
-                    # TODO: Put into categorical variable: oral, parenteral, missing 
-                # - number of days with protein intake < 0.8 g/kg day 
-                    # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
-                    # TODO: totalprotein / kg
-                # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
-                    # Variable: totalcalories !! RENAME
-                # - number of days with propofol therapy between days 0-4 post admission
-                    # Variable: propofol_yn (25 missing)
-                # - weight: use for "per kg" variables
+
 
     ## 2) Assert cases for daily
 
-    ## 3) Create additional variables of interest 
-        # 3.1) Merge daily and patient long
-        # Note: Add to LONG format because new variables may be time-varying
-        # Because not all study_id, time combinatios may exist in the patient_long data set, use LOCF join
-        patient_info_not_in_daily = setdiff(names(patient_long), names(daily))
+    # 3) Merge daily and patient long
+    # Note: Add to LONG format because new variables may be time-varying 
+    # Also: Use LOCF join bc not all c(study_id, time) combinatios may exist in the patient_long 
+    patient_info_not_in_daily = setdiff(names(patient_long), names(daily))
+    daily_info_not_in_patient = setdiff(names(daily), names(patient_long))
 
-        patient_long = patient_long |> 
-            dplyr::full_join(
-                daily,
-                by = c("study_id", "time"),
-                suffix = c("", "_daily")
-            ) |> 
-            dplyr::arrange(study_id, time) |> 
-            dplyr::group_by(study_id) |> 
-            # Fill now missing entries with above value. 
-            # NOTE: All subjects have an event at time = 0 and daily starts at 1 s.t. all patients have one row to copy from
-            tidyr::fill(.direction = "down", patient_info_not_in_daily) |> 
-            dplyr::ungroup() 
-        # TODO: Check if this code removes NAs in patient_long where NAs should actually be... 
-            # Not sure if this might fill NAs where observations are actually missing
 
-        # 3.2) Create new variables based on merged data
-        # ### TODO: Change ratio to some informative measure accoutning for how much information is contained in the used ratio!
-        # # Add variable summarizing the first 4 days
-        # patient_long |> 
-        #     # 
-        #     dplyr::mutate(
-        #         # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
-        #             # Variable: oral_nutrition_yn 
-        #             # TODO: Put into categorical variable: oral, parenteral, missing 
-        #         nutrition_route = 
-        #         # - number of days with protein intake < 0.8 g/kg day 
-        #             # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
-        #             # TODO: totalprotein / kg
-        #         # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
-        #             # Variable: totalcalories !! RENAME
-        #         # - number of days with propofol therapy between days 0-4 post admission
-        #             # Variable: propofol_yn (25 missing)
-        #         # - weight: use for "per kg" variables
-        #     )
-    remove = patient_long |> dplyr::filter(is.na(total_protein_g) | is.na(total_calories_kcal)) |> dplyr::summarise(.by = study_id)
+    # TODO: Put this check into one function call. Should be pretty easy there
+    # Check if this code removes NAs in patient_long where NAs should actually be... 
+        # Not sure if this might fill NAs where observations are actually missing
+    has_NA_prior_patient_long = is.na(patient_long)
+    patient_long_prior_names = names(patient_long)
+    patient_long_prior_rows = (patient_long |> dplyr::mutate(row_id = paste0("id:", study_id, "_t:", time)))$row_id
+
+    patient_long = patient_long |> 
+        dplyr::full_join(
+            daily,
+            by = c("study_id", "time"),
+            suffix = c("", "_daily")
+        ) |> 
+        dplyr::arrange(study_id, time) |> 
+        dplyr::group_by(study_id) |> 
+        # Fill now missing entries with above value. 
+        # NOTE: All subjects have an event at time = 0 and daily starts at 1 s.t. all patients have one row to copy from
+        tidyr::fill(.direction = "down", patient_info_not_in_daily) |> 
+        tidyr::fill(.direction = "down", daily_info_not_in_patient) |> 
+        dplyr::ungroup() 
+    
+    has_same_patient_NAs = all(has_NA_prior_patient_long == is.na(patient_long |> dplyr::filter(paste0("id:", study_id, "_t:", time) %in% patient_long_prior_rows) |> dplyr::select(dplyr::all_of(patient_long_prior_names))))
+    # TODO assertthat...
+    # TODO has_same_NAs_daily = 
+    # TODO Check that no _daily in resulting df. Else, name clash --> redundant info or different info, but resolve name clash
+    # TODO: has_oral_nutrition contains NA bc we actually have no information here... How do I handle this? 
+
+    remove = daily |> dplyr::filter(is.na(total_protein_g) | is.na(total_calories_kcal)) |> dplyr::summarise(.by = study_id)
     patient = patient |> dplyr::filter(!study_id %in% remove$study_id)
-    patient_long |> dplyr::filter(!study_id %in% remove$study_id)
+    patient_long = patient_long |> dplyr::filter(!study_id %in% remove$study_id)
 
 
     ## 4) Assert Cases for newly created variables
+    has_NA_in_factor_variable = any(patient_long |> dplyr::summarise(across(where(is.factor), ~ anyNA(.), .names = "has_NA_{.col}")))
+    assertthat::assert_that(!has_NA_in_factor_variable, msg = "The final patient_long data set contains NAs in a factor variable. This should not be the case. Instead, use factor 'missing' to replace NAs.")
  
 
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")

@@ -99,23 +99,31 @@ excluded_cols_for_orig_prefix = c(
 
 # Correct types ---
 # lookup_list = NULL --> Leave variable itself unchanged, but change type
+# Format:
+# list( 
+#     col = string: "Name of variable" REQUIRED, 
+#     type = string: "Target variable encoding" REQUIRED, 
+#     lookup_list = NULL | list: list of mapping current variable values to target variable values REQUIRED,
+#     default = value "Default value of variable if the variable is NA. Default value is string for string or factor, else the corresponding target encoding" REQUIRED 
+# )
+# NOTE: started only started only containing 3 values, which we choose "triplet" as name. Now everything runs on the name triplet even tho more than 3 references are contained. lol.
 patient_encoding_triplets = list(
-    list(col = "icu_id", type = "factor", lookup_list = NULL),
-    list(col = "combined_icu_id", type = "factor", lookup_list = NULL),
-    list(col = "study_id", type = "factor", lookup_list = NULL),
-    list(col = "combined_id", type = "factor", lookup_list = NULL),
-    list(col = "sistersite", type = "factor", lookup_list = sistersite_codes),
-    list(col = "sex", type = "factor", lookup_list = list("1" = "male", "2" = "female")),
-    list(col = "year", type = "factor", lookup_list = NULL),
-    list(col = "primary_diagnosis", type = "factor", lookup_list = primary_diagnosis_codes), 
-    list(col = "admission_type", type = "factor", lookup_list = list("1" = "medical", "2" = "surgical elective", "3" = "surgical emergency")), 
-    list(col = "orig_has_mv_before_icu", type = "factor", lookup_list = list("1" = TRUE, "0" = FALSE)),
-    list(col = "orig_has_comorbidity", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE)), # Comorbidities = simultaneous presence of two or more medical conditions or disorders in the same individual
-    list(col = "orig_has_blood_sugar", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE)), 
-    list(col = "orig_has_sofa_vasopressors", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE)), 
-    list(col = "orig_has_sofa_gcs", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE)), 
-    list(col = "orig_has_complete_nutrition", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE)) ,
-    list(col = "orig_has_died", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE))
+    list(col = "icu_id", type = "factor", lookup_list = NULL, default = NULL),
+    list(col = "combined_icu_id", type = "factor", lookup_list = NULL, default = NULL),
+    list(col = "study_id", type = "factor", lookup_list = NULL, default = NULL),
+    list(col = "combined_id", type = "factor", lookup_list = NULL, default = NULL),
+    list(col = "sistersite", type = "factor", lookup_list = sistersite_codes, default = NULL),
+    list(col = "sex", type = "factor", lookup_list = list("1" = "male", "2" = "female"), default = NULL),
+    list(col = "year", type = "factor", lookup_list = NULL, default = NULL),
+    list(col = "primary_diagnosis", type = "factor", lookup_list = primary_diagnosis_codes, default = "missing"), 
+    list(col = "admission_type", type = "factor", lookup_list = list("1" = "medical", "2" = "surgical elective", "3" = "surgical emergency"), default = NULL), 
+    list(col = "orig_has_mv_before_icu", type = "factor", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL),
+    list(col = "orig_has_comorbidity", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL), # Comorbidities = simultaneous presence of two or more medical conditions or disorders in the same individual
+    list(col = "orig_has_blood_sugar", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL), 
+    list(col = "orig_has_sofa_vasopressors", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL), 
+    list(col = "orig_has_sofa_gcs", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL), 
+    list(col = "orig_has_complete_nutrition", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL),
+    list(col = "orig_has_died", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE), default = NULL)
 )
 
 
@@ -139,4 +147,34 @@ relevant_variables_daily = c(
     "goal_calories_kcal",
     "propofol",
     "weight_kg"
+)
+daily_encoding_triplets = list(
+    list(col = "study_id", type = "factor", lookup_list = NULL),
+    list(col = "has_oral_nutrition", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE))
+)
+
+
+
+
+################################################################################################################################
+###################################################### ICU ###################################################################
+################################################################################################################################
+icu_rename_list = list(
+    "icuid" = "icu_id", 
+    "hosp_name" = "hospital_name",
+    "hosp_beds" = "hospital_beds",
+    "countryid" = "country_id"
+)
+
+        ## Append to patient: 
+        # Irgendwo noch Codebook für ICU?
+        # icu_id, hospital_id, country_id
+
+
+icu_encoding_triplets = list(
+    list(col = "icu_id", type = "factor", lookup_list = NULL),
+    list(col = "sistersite", type = "factor", lookup_list = sistersite_codes),
+    list(col = "hospital_name", type = "factor", lookup_list = NULL),
+    list(col = "city", type = "factor", lookup_list = NULL),
+    list(col = "year", type = "factor", lookup_list = NULL)
 )

@@ -57,14 +57,32 @@ describe_variables = function(df, df_name = "df_name", output_file = "test.csv")
 }
 
 encode_cols = function(df, encoding_triplets){
-
+    "
+    Function to deal with the variable encoding of data sets.
+    Inputs: 
+        - df: Input data frame which variables will be applied
+        - encoding_triplets: Triplet containing the information of which variable / column, the target encoding and - if neccessary - a lookup list to translate the variable values
+    "
     for (triplet in encoding_triplets){
+        # Extract the vector of variable values of interest
         entries = df[, triplet$col] |> unlist()
 
+        # Check if lookup_list is non-NA. If it is not, then use it to replace the current values with the new ones
         if (!is.null(triplet$lookup_list)) entries = lookup_entries(entries, triplet$lookup_list)
 
-        if (triplet$type == "factor") df[, triplet$col] = as.factor(entries)
-        else if (triplet$type == "logical") df[, triplet$col]  = as.logical(entries)
+        # If the target encoding is factor, enforce it 
+        if (triplet$type == "factor") entries = factor(entries, levels = c(unique(entries), triplet$default))
+
+        # If target encoding is logical (boolean), enforce it 
+        else if (triplet$type == "logical") entries = as.logical(entries)
+
+        # Replace all NAs with the specified default value
+        if (any(is.na(entries)) & !is.null(triplet$default)){
+            message(paste0(triplet$col), " has ", length(entries[is.na(entries)]), " NAs which will be replaced by '", triplet$default, "'.")
+            entries[is.na(entries)] = triplet$default
+        }
+
+        df[, triplet$col] = entries
     }
 
     return(df)
