@@ -5,6 +5,7 @@ library(mstate)
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
+
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions = create_model_df(
     patient_long,
@@ -17,10 +18,11 @@ patient_transitions = create_model_df(
 # patient_transitions = patient_transitions |> 
 #     dplyr::select(id, tstart, tstop, from, to, transition, censored, age, sex)
 
+
 # create transition matrix
-# # TODO: verify transition_matrix for accuracy, don't include "artificial transitions" created by adding rows for time-varying variables (status should be 0 for them, i.e. also don't add them to transitions)
+# TODO: verify transition_matrix for accuracy once data is final
 states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
-distinct_transitions = patient_transitions |> dplyr::distinct(from, to)
+distinct_transitions = patient_transitions |> dplyr::filter(status == 1) |> dplyr::distinct(from, to)  # don't include "artificial transitions" created by adding rows for time-varying variables (status should be 0 for them)
 tmat = transMat(
     x = states |> lapply(function(state) {
         transitions_from_state = distinct_transitions[distinct_transitions['from'] == state,]
@@ -28,6 +30,7 @@ tmat = transMat(
     }),
     names = states
 )
+
 
 # Use pammtools to add counterfactual transitions for every id
 #   this is the same format as msprep from mstate library, which doesn't work because of cyclical transition matrix
@@ -39,20 +42,22 @@ patient_transitions = patient_transitions |>
         transition_col = "transition"
     )
 
+
 ################################## TODO: Fit equivalent model to GAM model 
 # See: S06
 # NOTE: strata-syntax only neccessary for cox ph models to not fit a coefficient
-# Do we need tt()? Think it was related to time varying coefficients
 # TODO: DO I need cluster()? See book p. 207
+# fit as seen in example code on 'msfit', cf. https://cran.r-project.org/web/packages/mstate/mstate.pdf
 cph = coxph(
+    # comment strata + frailty, for some leaving those in leads to error in msfit later
     formula = Surv(tstart, tstop, status) ~ strata(transition) + 
                             # Time varying variables
                             n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +
                             # Time constant variables
-                            strata(nutrition_route) + strata(year) + strata(primary_diagnosis) + strata(admission_type) + strata(sex) + 
-                            apache_score + age + bmi +
+                            #strata(nutrition_route) + strata(year) + strata(primary_diagnosis) + strata(admission_type) + strata(sex) + 
+                            apache_score + age + bmi,# +
                             # Random ICU Effect
-                            frailty(icu_id, distribution = "gaussian", method = "aic"),
+                            #frailty(icu_id, distribution = "gaussian", method = "aic"),
     data = patient_transitions,
     method = "breslow"  # only working method for multi-state, cf. 'msfit' at https://cran.r-project.org/web/packages/mstate/mstate.pdf, also general default for multi-state, cf. https://www.rdocumentation.org/packages/survival/versions/3.8-3/topics/coxph
 )
@@ -61,15 +66,6 @@ frail_gauss = cph$frail
 qqnorm(frail_gauss, las = 1)
 qqline(frail_gauss, col = 2, lwd = 2)
 ##########################################################
-
-
-# fit as seen in example code on 'msfit', cf. https://cran.r-project.org/web/packages/mstate/mstate.pdf
-cx <- coxph(
-    Surv(tstart, tstop, status) ~ age + sex + strata(transition),
-    data = patient_transitions,
-    method = "breslow"  # only working method for multi-state, cf. 'msfit' at https://cran.r-project.org/web/packages/mstate/mstate.pdf, also general default for multi-state, cf. https://www.rdocumentation.org/packages/survival/versions/3.8-3/topics/coxph
-)
-summary(cx)
 
 
 # create newdata as seen in example code on 'msfit', cf. https://cran.r-project.org/web/packages/mstate/mstate.pdf
@@ -84,13 +80,11 @@ ndf = patient_transitions |>
 
 # get cumulative hazards
 cumHaz = msfit(
-    cx,
+    cph,
     newdata = ndf,
     trans = tmat
 )
-
-# TODO: fix
-plot(msfit)
+plot(cumHaz)
 
 # get transition probabilities
 probs = probtrans(cumHaz, predt=0)
