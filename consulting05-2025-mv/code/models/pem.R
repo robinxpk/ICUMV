@@ -8,6 +8,7 @@ refit_model = TRUE
 draw_subsample = FALSE
 n_subsample = 100
 model_filename = "consulting05-2025-mv/code/models/dumps/discrete_time_model.Rds"
+model_filename_linear = "consulting05-2025-mv/code/models/dumps/discrete_time_model_wRE_linear.Rds"
 model_filename_woRE = "consulting05-2025-mv/code/models/dumps/discrete_time_model_woRE.Rds"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
@@ -85,9 +86,10 @@ if (refit_model) {
                                 n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +   # Numerical
                                 # Time constant variables
                                 nutrition_route + year + primary_diagnosis + admission_type + sex +                             # Factor / Categorical
-                                apache_score + age + bmi +                                                                      # Numerical
+                                s(apache_score) + s(age) + s(bmi) +                                                                      # Numerical
                                 # Random ICU Effect (frailty)
                                 s(icu_id, bs = "re"),  
+        discrete = TRUE, # ADDED: Not in fitted model
         family = binomial(),
         # Gompertz: 
         # family = binomial(link = "cloglog"),
@@ -97,6 +99,7 @@ if (refit_model) {
     saveRDS(mdl, file = model_filename)
 }
 mdl = readRDS(file = model_filename)
+mdl = readRDS(file = model_filename_linear)
 woRE= readRDS(file = model_filename_woRE)
 summary(mdl)
 
@@ -130,8 +133,7 @@ ndf = pammtools::make_newdata(
         completed_mv_duration = mean(completed_mv_duration), 
         age = mean(ped$age),
         sex = unique(ped$sex) 
-    ) |> 
-    dplyr::arrange(sex, transition, tend) 
+    ) 
 # Add plot relevant values (transitions_probs and hazard) and tidy the data frame
 # NOTE: If error due to "new factor", check pam$xlevels as model most likely did not use information of the data
 ndf = ndf |> 
@@ -139,7 +141,7 @@ ndf = ndf |>
     dplyr::arrange(transition, tend) |>
     pammtools::add_hazard(
         mdl,
-        ci = TRUE
+        # ci = TRUE
     ) |> 
     pammtools::add_trans_prob(
         mdl,
@@ -166,6 +168,7 @@ ndf |>
     theme(legend.position = "none")
 
 # Transition Probabilities
+# TODO: Why do these not differ?
 ndf |> 
     # Add super large identifier for category to get a feeling for how different the results are over all the categorical variables
     dplyr::mutate(categories = as.factor(paste0(year, sex, primary_diagnosis, admission_type, nutrition_route))) |> 
@@ -178,3 +181,25 @@ ndf |>
 
 
 ### Diagnostics
+mgcv::gam.check(mdl)
+mgcv::qq.gam(mdl)
+
+
+# (S06)
+pammtools::gg_re(mdl)
+pammtools::gg_smooth(ped, mdl, "age")
+pammtools::gg_smooth(ped, mdl, "bmi")
+pammtools::gg_smooth(ped, mdl, "apache_score")
+
+# s(tend, by = transition, bs = "cr") + # bs = "tp" vs. bs = "cr"? Seems to be data set size related. See: Wood - GAMs p. 219
+# transition +  
+# # Time varying variables
+# n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +   # Numerical
+# # Time constant variables
+# nutrition_route + year + primary_diagnosis + admission_type + sex +                             # Factor / Categorical
+# apache_score + age + bmi +                                                                      # Numerical
+# # Random ICU Effect (frailty)
+# s(icu_id, bs = "re")
+
+
+# TODO: compare model results like S06 towards the end? 
