@@ -159,6 +159,53 @@ daily_encoding_triplets = list(
 ################################################################################################################################
 ###################################################### ICU ###################################################################
 ################################################################################################################################
+country_mapping = list(
+    "1" = "Australia", 
+    "2" = "New Zealand", 
+    "3" = "Canada", 
+    "4" = "USA", 
+    "5" = "UK", 
+    "6" = "Ireland", 
+    "7" = "Portugal", 
+    "8" = "Italy", 
+    "9" = "South Africa", 
+    "10" = "China", 
+    "11" = "Taiwan", 
+    "12" = "India", 
+    "13" = "Brazil", 
+    "14" = "Colombia", 
+    "15" = "Mexico", 
+    "16" = "Paraguay", 
+    "17" = "Peru", 
+    "18" = "Venezuela", 
+    "19" = "Austria", 
+    "20" = "Belgium", 
+    "21" = "Czech Republic", 
+    "22" = "Indonesia", 
+    "23" = "Malaysia", 
+    "24" = "Saudi Arabia", 
+    "25" = "Slovenia", 
+    "26" = "Spain", 
+    "27" = "Swedwn", 
+    "28" = "Thailand", 
+    "29" = "United Arab Emirates", 
+    "30" = "Uruguay", 
+    "31" = "Netherlands", 
+    "32" = "Norway", 
+    "33" = "Japan", 
+    "34" = "Switzerland", 
+    "35" = "Singapore", 
+    "36" = "Iran", 
+    "37" = "France", 
+    "38" = "Argentina", 
+    "39" = "Chile", 
+    "40" = "El Salvador", 
+    "41" = "Philippines", 
+    "42" = "Puerto Rico", 
+    "43" = "Turkey"
+)
+
+
 icu_rename_list = list(
     "icuid" = "icu_id", 
     "hosp_name" = "hospital_name",
@@ -176,5 +223,6 @@ icu_encoding_triplets = list(
     list(col = "sistersite", type = "factor", lookup_list = sistersite_codes),
     list(col = "hospital_name", type = "factor", lookup_list = NULL),
     list(col = "city", type = "factor", lookup_list = NULL),
-    list(col = "year", type = "factor", lookup_list = NULL)
+    list(col = "year", type = "factor", lookup_list = NULL),
+    list(col = "country_id", type = "factor", lookup_list = country_mapping, default = NULL)
 )

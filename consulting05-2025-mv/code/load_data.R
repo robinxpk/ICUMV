@@ -20,7 +20,7 @@ load_data = function(
         rename_cols(rename_list = icu_rename_list) |> 
         # # Fix data encoding
         encode_cols(encoding_triplets = icu_encoding_triplets)
-
+    
     ################################################## DAILY ################################################## 
     # Data set containing info on the first 12 day in the ICU for each patient
     # Reduce to first 4 days 
