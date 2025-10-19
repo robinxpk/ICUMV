@@ -7,7 +7,6 @@ setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
 
-patient = readRDS("consulting05-2025-mv/data/patient.Rds")
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions = create_model_df(
     patient_long,
@@ -173,28 +172,22 @@ yyy_msebmt |> dplyr::select(id, from, to, trans, Tstart, Tstop, time, status) |>
 # create transition matrix
 # TODO: verify transition_matrix for accuracy once data is final
 states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
-distinct_transitions = patient_transitions |> dplyr::filter(status == 1) |> dplyr::distinct(from, to)  # don't include "artificial transitions" created by adding rows for time-varying variables (status should be 0 for them)
+state_id = setNames(seq_along(states), states)
+state_id_inv <- setNames(names(state_id), state_id)
+patient_transitions = patient_transitions |> dplyr::mutate(
+    from = state_id[from],
+    to = state_id[to]
+)
+distinct_transitions = patient_transitions |> dplyr::distinct(from, to)  # include "artificial transitions" created by adding rows for time-varying variables (status should be 0 for them)
 tmat = transMat(
-    x = states |> lapply(function(state) {
+    x = state_id |> lapply(function(state) {
         transitions_from_state = distinct_transitions[distinct_transitions['from'] == state,]
-        to_indices_from_state = match(transitions_from_state$to, states) |> sort()
+        to_indices_from_state = match(transitions_from_state$to, state_id) |> sort()
     }),
-    names = states
+    names = state_id
 )
 
 
-
-# state_id = setNames(seq_along(states), states)
-# state_id_inv <- setNames(names(state_id), state_id)
-# patient_transitions = patient_transitions |> dplyr::mutate(
-#     from = state_id[from],
-#     to = state_id[to]
-# )
-
-# patient_transitions = patient_transitions |> dplyr::mutate(
-#     transition_str = transition,
-#     transition = tmat[from, to]
-# )
 
 # Use pammtools to add counterfactual transitions for every id
 #   this is the same format as msprep from mstate library, which doesn't work because of cyclical transition matrix
@@ -206,44 +199,14 @@ patient_transitions_cf = patient_transitions |>
         transition_col = "transition"
     )
 
-class(patient_transitions_cf$transition_str)
-class(patient_transitions_cf$transition)
-class(patient_transitions_cf$status)
-
-
-
-
-# patient_transitions_etm = patient_transitions |> dplyr::mutate(
-#     entry = tstart,
-#     exit = tstop
-# ) |> dplyr::select(id, entry, exit, from, to)
-# tra <- trans2tra(tmat)
-
-# patient_transitions |> head(10) |> View()
-# patient_transitions_etm |> head(10) |> View()
-
-# data.frame(
-#     #id = rep(patient_transitions_etm[, 'id'], nout[patient_transitions_etm$from]),
-#     from = rep(patient_transitions_etm$from, nout[patient_transitions_etm$from]),
-#     to = unlist(lapply(patient_transitions_etm$from, function(x) to[[x]])),
-#     #trans = unlist(lapply(patient_transitions_etm$from, function(x) tmat[[x]])),
-#     Tstart = rep(patient_transitions_etm$entry, nout[patient_transitions_etm$from]),
-#     Tstop = rep(patient_transitions_etm$exit, nout[patient_transitions_etm$from]), 
-#     time = NA,
-#     status = rep(patient_transitions_etm$to, nout[patient_transitions_etm$from])
-# )
-
-# etm2msdata(patient_transitions_etm, id="id", tra=tra)
-
-
-
+patient_transitions_cf = patient_transitions_cf |> dplyr::mutate(
+    #transition = as.factor(mapply(function(f, t) tmat[f, t], from, to))
+    transition = mapply(function(f, t) tmat[f, t], from, to)
+)
 
 # taken from etm2msdata.R (everything before in the function is not really necessary because our data is already in the format)
 class(patient_transitions_cf) <- c("msdata", "data.frame")
 attr(patient_transitions_cf, "trans") <- tmat
-
-
-
 
 class(patient_transitions)
 class(patient_transitions_cf)
@@ -258,8 +221,6 @@ patient_transitions_cf |> dplyr::filter(id == '2007_10001') |> dplyr::select(id,
 class(yyy_msebmt$Tstart) == class(patient_transitions_cf$tstart)
 class(yyy_msebmt$Tstop) == class(patient_transitions_cf$tstop)
 class(yyy_msebmt$status) == class(patient_transitions_cf$status)
-class(yyy_msebmt$status)
-class(patient_transitions_cf$status)
 class(yyy_msebmt$trans) == class(patient_transitions_cf$transition)
 class(yyy_msebmt$trans)
 class(patient_transitions_cf$transition)
@@ -272,13 +233,33 @@ coxph(
 )
 cph = coxph(
     # comment strata + frailty, for some leaving those in leads to error in msfit later
-    formula = Surv(tstart, tstop, status) ~ strata(transition) + 
-                            # Time varying variables
-                            #n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +
-                            # Time constant variables
-                            # strata(nutrition_route) + strata(year) + strata(primary_diagnosis) + strata(admission_type) + strata(sex) + 
-                            apache_score + age + bmi,
+    formula = Surv(tstart, tstop, status) ~ strata(transition) + apache_score + age + bmi,
     data = patient_transitions_cf,
     method = "breslow"  # only working method for multi-state, cf. 'msfit' at https://cran.r-project.org/web/packages/mstate/mstate.pdf, also general default for multi-state, cf. https://www.rdocumentation.org/packages/survival/versions/3.8-3/topics/coxph
 )
 summary(cph)
+
+
+ndf = patient_transitions_cf |> dplyr::select(tstart, tstop, status, transition, apache_score, age, bmi) |> 
+    pammtools::make_newdata(
+        transition = unique(patient_transitions_cf$transition),
+        apache_score = seq(from = min(patient_transitions_cf$apache_score), to = max(patient_transitions_cf$apache_score), by = 10),
+        age = seq(from = min(patient_transitions_cf$age), to = max(patient_transitions_cf$age), by = 10),
+        bmi = seq(from = ceiling(min(patient_transitions_cf$bmi)), to = floor(max(patient_transitions_cf$bmi)), by = 10),
+    ) |> 
+    dplyr::mutate(strata = strata(transition))
+
+# TODO: this does not work yet, for some reason msfit thinks there are 7560 transitions (# rows of ndf) instead of 7 (with status = 1) or 12 (with any status)
+cumHaz = msfit(
+    object = cph,
+    newdata = ndf,
+    trans = tmat
+)
+
+head(cumHaz$Haz)
+tail(cumHaz$Haz)
+
+head(cumHaz$varHaz)
+tail(cumHaz$varHaz)
+
+plot(cumHaz, las = 1)#, lty = rep(1:2, c(4, 3)), xlab = "Years since transplantation")
