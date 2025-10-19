@@ -113,7 +113,13 @@ create_model_df =  function(
     patient_transitions = patient_transitions |> 
         dplyr::mutate(
             status = dplyr::if_else(next_state == "censored", 0, 1)
+        ) 
+    # Change status to 0 if current and next state are the same. This may happend if time varying variable is present
+    patient_transitions = patient_transitions |> 
+        dplyr::mutate(
+            status = dplyr::if_else(state == next_state, 0, status)
         )
+
 
     # Check that there are no instant transitions left
     has_instant_transitions = patient_transitions |> dplyr::filter(tstart == tstop) |> nrow() != 0
@@ -137,6 +143,7 @@ create_model_df =  function(
     error_ids = patient_transitions |> dplyr::filter(transition == "mv:yes -> hospital") |> dplyr::summarise(.by = id)
     patient_transitions = patient_transitions |> dplyr::filter(!id %in% error_ids$id)
     message(paste0("TODO: Remove the filter where mv:yes -> hospital is removed. Removed "), error_ids |> nrow(), " patients.")
+
 
     message(paste0("Removed ", nrow(instant_transitions), " patients with instant transitions."))
     return(patient_transitions)
