@@ -1,6 +1,7 @@
 library(survival)
 library(lattice)
 library(mstate)
+library(ggplot2)
 
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
@@ -41,6 +42,7 @@ patient_transitions = patient_transitions |>
         to_col = "to",
         transition_col = "transition"
     )
+patient_transitions$status = as.factor(patient_transitions$status)
 
 
 ################################## TODO: Fit equivalent model to GAM model 
@@ -54,11 +56,10 @@ cph = coxph(
                             # Time varying variables
                             n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +
                             # Time constant variables
-                            #strata(nutrition_route) + strata(year) + strata(primary_diagnosis) + strata(admission_type) + strata(sex) + 
-                            apache_score + age + bmi,# +
-                            # Random ICU Effect
-                            #frailty(icu_id, distribution = "gaussian", method = "aic"),
+                            # strata(nutrition_route) + strata(year) + strata(primary_diagnosis) + strata(admission_type) + strata(sex) + 
+                            apache_score + age + bmi,
     data = patient_transitions,
+    id = id,
     method = "breslow"  # only working method for multi-state, cf. 'msfit' at https://cran.r-project.org/web/packages/mstate/mstate.pdf, also general default for multi-state, cf. https://www.rdocumentation.org/packages/survival/versions/3.8-3/topics/coxph
 )
 summary(cph)
@@ -99,5 +100,42 @@ plot(
 # TODO compute hazards by taking differences
 cumHaz$Haz |> View()
 cumHaz$Haz |> dplyr::lag(1) |> View()
+
+# transition hazards
+haz = cumHaz$Haz |>
+    dplyr::group_by(trans) |>
+    dplyr::mutate(
+        Haz = Haz - dplyr::lag(Haz, default = 0),
+        #trans = as.factor
+    ) |>
+    dplyr::ungroup()
+
+plot(
+    x = haz$time,
+    y = haz$Haz,
+    type = 'b',
+    col = haz$trans
+)
+
+ggplot(haz, aes(x = time, y = Haz)) +
+    geom_line() +
+    geom_point() +
+    facet_wrap(~ trans, scales = "free_y") +
+    theme_minimal() +
+    labs(
+        title = "Transition-specific hazards over time",
+        x = "Time",
+        y = "Hazard"
+    )
+
+ggplot(haz, aes(x = time, y = Haz, color = trans)) +
+    geom_line() +
+    geom_point() +
+    theme_minimal() +
+    labs(
+        title = "Transition hazards over time",
+        x = "Time",
+        y = "Hazard"
+    )
 
 # TODO: Diagnostics
