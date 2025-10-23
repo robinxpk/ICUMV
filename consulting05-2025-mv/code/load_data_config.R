@@ -80,14 +80,14 @@ patient_rename_list = list(
 excluded_cols_for_orig_prefix = c(
     # Add all date columns in code using contains("date"); These are dates we will use as is such that the orig_ prefix is not useful on these
     # NOTE: There are some other columns which we will use during our analysis. For now, this still applies the orig_ prefix. Change when neccessary
-    "icu_id", "combined_icu_id", "study_id", "combined_id", "sistersite", 
+    "icu_id", "combined_icu_id", "study_id",  "sistersite", 
     # Variales neccessary for confounder of interests defined in Wolfgang's Worddoc:
         # NOTE: Variable definitions refer to the first 4 days after ICU admission
-    "TODO", # route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission)
-    "protein_grams", # number of days with protein intake < 0.8 g/kg day 
-    "totalcalories", # numer of days with a calorie intake > 70% of target between days 0-4 post admission
-    "propofol", # number of days with propofol therapy between days 0-4 post admission: ISSUE: No info on WHEN this amount was given
-    "propofol_units",
+    # "TODO", # route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission)
+    # "protein_grams", # number of days with protein intake < 0.8 g/kg day 
+    # "totalcalories", # numer of days with a calorie intake > 70% of target between days 0-4 post admission
+    # "propofol", # number of days with propofol therapy between days 0-4 post admission: ISSUE: No info on WHEN this amount was given
+    # "propofol_units",
     "year", # year of therapy
     "apache_score", # Apache II score at admission
     "primary_diagnosis", # admission diagnosis
@@ -111,7 +111,7 @@ patient_encoding_triplets = list(
     list(col = "icu_id", type = "factor", lookup_list = NULL, default = NULL),
     list(col = "combined_icu_id", type = "factor", lookup_list = NULL, default = NULL),
     list(col = "study_id", type = "factor", lookup_list = NULL, default = NULL),
-    list(col = "combined_id", type = "factor", lookup_list = NULL, default = NULL),
+    # list(col = "combined_id", type = "factor", lookup_list = NULL, default = NULL),
     list(col = "sistersite", type = "factor", lookup_list = sistersite_codes, default = NULL),
     list(col = "sex", type = "factor", lookup_list = list("1" = "male", "2" = "female"), default = NULL),
     list(col = "year", type = "factor", lookup_list = NULL, default = NULL),

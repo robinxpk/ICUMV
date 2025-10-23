@@ -20,13 +20,13 @@ create_model_df =  function(
     ),
     # Specify some columns to be renamed. Rest remains the same
     # Format: list("old_name" = "new_name", ...)
-    rename_mapping = list()
+    rename_mapping = list(),
+    day_observation_starts = 4
 ){
     "
         Based on the patient_long data frame (i.e. patient in long format), create a df containing the transitions
     "
-
-    # --- 0) Deal with death time
+    # --- 0) Deal with events at death time 
     # If there are different states taking place at same time as death, remove all other states but death
     patient_transitions = patient_long |>
         dplyr::mutate(time_of_death = dplyr::if_else(event_type == "death", time, NA_real_), .after = time) |> 
@@ -37,16 +37,15 @@ create_model_df =  function(
         dplyr::filter(is.na(time_of_death) | !(time == time_of_death & event_type != "death")) |> 
         dplyr::select(-time_of_death)
     
-    # --- 2.1) Vorgezogen: Deal with instant transitions
+    # --- 1) Deal with events at censoring time
     # Some patients have transitions at the same date they are censored. 
     # For these patients, we remove the transition at the censoring date 
-    # This is easiert to do before applying the state mapping
     # Relevant cases:
         #       transition      censored censored_type1 censored_type3 instant_discharge     n
             #   <fct>           <lgl>    <lgl>          <lgl>          <lgl>             <int>
             # 1 mv:no -> censo… TRUE     TRUE           FALSE          FALSE                14
             # 2 hospital -> ce… TRUE     TRUE           FALSE          FALSE                 7
-    # Remove event times that take place at the same time as censoring
+    # Remove events that take place at the same time as censoring
     patient_transitions = patient_transitions |> 
         dplyr::group_by(study_id) |> 
         dplyr::mutate(
@@ -60,7 +59,7 @@ create_model_df =  function(
         dplyr::ungroup() |>
         dplyr::select(-censored_time)
     
-    # --- 1) Apply state mapping ---
+    # --- 2) Apply state mapping ---
     patient_transitions = patient_transitions |> 
         dplyr::group_by(study_id) |> 
         dplyr::mutate(
@@ -79,25 +78,29 @@ create_model_df =  function(
         dplyr::ungroup() |>
         dplyr::mutate(transition = as.factor(transition)) 
 
+    # --- 3) Re-code time to start at day4 
+    # i.e. subtract 3 from tstart and tstop to let observation time start after day 4
+    # NOTE: time starts at 0 which corresponds to day 1. Thus, day 4 is time == 3
+    patient_transitions = patient_transitions |> 
+        dplyr::mutate(
+            tstart = tstart - (day_observation_starts - 1),
+            tstop = tstop - (day_observation_starts - 1) 
+        ) |> 
+        # Consider state at new t = 0 and all following transitions
+        # NOTE: tstop > 0 ensures that the data consists of transitions taking place AFTER the day when the observation starts 
+        dplyr::filter(tstop > 0) |> 
+        # If for any of these transitions tstart < 0 (i.e. started before day4 but ended after day4), set tstart = 0   
+        dplyr::mutate(tstart = dplyr::if_else(tstart < 0, 0, tstart))
 
-    # --- 2.2) Deal with instant transitions ---
-        # Relevant cases:
-            # 2.2.a) mv:no -> mv:yes
-                # If patient has an instant transition from mv:no to mv:yes at time 0, remove this transition
-                # Thereby, the patient just starts with mv:yes at time 0
-            # 2.2.b) hospital -> discharge
+
+    # --- 4) Deal with instant transitions ---
+        # Relevant case:
+            # hospital -> discharge
                 # These only appear for patients that have mv:no and are then discharged from icu and hospital at the same time
                 # For now, we filter these patients. Use instant_discharge variable to ensure the are actually the cases we expect them to be 
         # Help: If instant transitions are of interest, stop after ungroup statement and run the following code:
             # patient_transitions |> dplyr::filter(tstart == tstop) |> dplyr::summarise(.by = c(transition, censored, censored_type1, censored_type3, instant_discharge), n = dplyr::n())
             # patient_transitions |> dplyr::filter(tstart == tstop, transition == "hospital -> discharge") |> View()
-    patient_transitions = patient_transitions |> 
-        dplyr::filter(
-            # 2.2.a) mv:no -> mv:yes:
-            # Filter these transitions
-            !(transition == "mv:no -> mv:yes" & tstart == 0 & tstop == 0)
-        )
-    
         # 2.2.b) hospital -> discharge
         # Filter these patients
     instant_transitions = patient_transitions |>
@@ -114,12 +117,6 @@ create_model_df =  function(
         dplyr::mutate(
             status = dplyr::if_else(next_state == "censored", 0, 1)
         ) 
-    # Change status to 0 if current and next state are the same. This may happend if time varying variable is present
-    patient_transitions = patient_transitions |> 
-        dplyr::mutate(
-            status = dplyr::if_else(state == next_state, 0, status)
-        )
-
 
     # Check that there are no instant transitions left
     has_instant_transitions = patient_transitions |> dplyr::filter(tstart == tstop) |> nrow() != 0
@@ -144,8 +141,8 @@ create_model_df =  function(
     patient_transitions = patient_transitions |> dplyr::filter(!id %in% error_ids$id)
     message(paste0("TODO: Remove the filter where mv:yes -> hospital is removed. Removed "), error_ids |> nrow(), " patients.")
 
-
     message(paste0("Removed ", nrow(instant_transitions), " patients with instant transitions."))
+
     return(patient_transitions)
 }
 
@@ -172,7 +169,9 @@ create_per_transition_single_state_task = function(task_multi_state, .transition
     )
 }
 
-create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 100){
+create_ped_data = function(patient_long){
+    # TODO: Move all patient_transitions into create_model_df
+        # Then, call this function from ped to ease debugging
     patient_transitions = create_model_df(
         patient_long,
         rename_mapping = list(
@@ -184,6 +183,7 @@ create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 1
         dplyr::mutate(
             transition = dplyr::if_else(grepl("censored", transition), "cens", transition)
         )
+    
 
     # Use pammtools to add counterfactual transitions for every id 
     patient_transitions = patient_transitions |>     
@@ -192,6 +192,7 @@ create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 1
             to_col = "to",
             transition_col = "transition"
         )
+
     # TODO: ISSUE --- pammtools related ---
     # Internally, the package uses numbers for transitions, not the factor levels
     ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
@@ -199,7 +200,6 @@ create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 1
     states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
     state_id = setNames(seq_along(states), states)
     state_id_inv <- setNames(names(state_id), state_id) 
-    ### --- TODO: Mit anderen die Zahlen klären
     patient_transitions = patient_transitions |> 
         tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
         dplyr::mutate(
@@ -209,25 +209,27 @@ create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 1
             transition = paste(from, to, sep = "->")
         ) 
 
-    patient_transitions = patient_transitions |> 
-        dplyr::mutate(
-            before_day4_indicator = dplyr::if_else(tstop <= 3, TRUE, FALSE), # NOTE: Use time <= 3 bc time starts at 0
-            after_day4_indicator = dplyr::if_else(tstop > 3, TRUE, FALSE)
-        )
-
-    # TODO: For now, use subsample; remove later
-    if (draw_subsample){
-        sample_ids = sample(unique(patient_transitions$id), n_subsample)
-        patient_transitions = patient_transitions |> dplyr::filter(id %in% sample_ids)
-    }
-
-
     ped = pammtools::as_ped(
         data = patient_transitions,
-        formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration + icu_id + before_day4_indicator + after_day4_indicator,  # + RANDOM EFFECT (FRAILTY)
+        ### Confounder Model: 
+        # -	n_days_oral_nutrition_d1_4: number of days with oral or parenteral nutrition between days 0-4 post admission
+        # -	n_days_low_protein_intake_d1_4: number of days with protein intake < 0.8 g/kg day 
+        # -	n_days_low_calorie_intake_d1_4: numer of days with a calorie intake > 70% of target between days 0-4 post admission
+        # -	n_days_propofol_d1_4: number of days with propofol therapy between days 0-4 post admission
+        # -	year: year of therapy
+        # -	apache_score: Apache II score at admission
+        # -	primary_diagnosis: admission diagnosis
+        # -	admission_type: admission category (surgical elective/emergency, medical)
+        # -	age: age
+        # -	sex: sex
+        # -	bmi: BMI 
+        # -	icu_id: a random ICU effect 
+        formula = Surv(tstart, tstop, status) ~ n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + 
+                                                year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
+                                                completed_mv_duration + country_id,  
         transition = "transition",
         id = "id",
-        cut = seq(from = 0, to = 60, by = 1)
+        cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)
     ) 
     ped$transition = factor(ped$transition, levels = unique(ped$transition))
 
@@ -235,7 +237,6 @@ create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 1
     transition_mapping = patient_transitions |> dplyr::select(transition, transition_label) |> unique() 
     attr(ped, "transition_mapping") = setNames(transition_mapping$transition_label, transition_mapping$transition)
     
-
     return(ped)
 }
 

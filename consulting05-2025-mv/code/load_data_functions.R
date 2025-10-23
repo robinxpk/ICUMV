@@ -1,5 +1,5 @@
-add_to_be_removed = function(df_to_add, df_base, cause, comment = NULL, id_colname = "combined_id", filter_correct = TRUE){
-    # Function used to add the combined_id of patient that are supposed to be removed onto the removed_patient data.frame
+add_to_be_removed = function(df_to_add, df_base, cause, comment = NULL, id_colname = "study_id", filter_correct = TRUE){
+    # Function used to add the study_id of patient that are supposed to be removed onto the removed_patient data.frame
     # Inputs: 
     # df_to_add: rows to be removed from the original data frame. That means, just use dplyr::filter() statements as input to this function
     # df _base: is the current data.frame containing all rows of ppl that ought to be removed
@@ -154,7 +154,7 @@ print_removed_patient_infomessage = function(
 ){
     msg = paste0(
         "\n--- INFO on removed patients ---\n",
-        "In total, ", removed_patient |> dplyr::summarise(.by = combined_id) |> nrow(), " subjects have been removed.\n",
+        "In total, ", removed_patient |> dplyr::summarise(.by = study_id) |> nrow(), " subjects have been removed.\n",
         "\nConsider the following table for reasons why subjects have been removed.\n",
         "NOTE: One patient may occure multiple times for different reasons\n"
     )
@@ -174,7 +174,7 @@ print_removed_patient_infomessage = function(
     )
 
     # Check if there are any duplicates in removed patients
-    msg_df = removed_patient |> dplyr::summarise(.by = combined_id, count = dplyr::n()) |> dplyr::filter(count > 1) 
+    msg_df = removed_patient |> dplyr::summarise(.by = study_id, count = dplyr::n()) |> dplyr::filter(count > 1) 
     write_log(
         target_dir = data_dir, log_file_name = log_file_name, log_file_encoding =  log_file_encoding,
         msg = paste0("\nThere are ", nrow(msg_df), " patients that have multiple reasons to be removed.\n")

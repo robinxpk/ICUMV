@@ -11,6 +11,7 @@ libs = c(
     "mvna",
     "tidyverse",
     "ggplot2",
+    "ggrepel", # Used in plots to avoid overlapping text labels
     "GGally",
     "withr", # To securely open files and write content (used for logging)
     "knitr", # To write prettified log messages

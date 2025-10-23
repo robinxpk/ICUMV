@@ -23,7 +23,8 @@ load_data = function(
     
     ################################################## DAILY ################################################## 
     # Data set containing info on the first 12 day in the ICU for each patient
-    # Reduce to first 4 days 
+    # Reduce to first 4 days to build variable of the (baseline) confounder model
+    # NOTE: All these values refer to the end of a day
     daily = haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |> 
         # Fix colnames
         rename_cols(rename_list = daily_rename_list) |> 
@@ -35,7 +36,13 @@ load_data = function(
         dplyr::filter(
             time <= 3
         ) |> 
-        encode_cols(encoding_triplets = daily_encoding_triplets)
+        encode_cols(encoding_triplets = daily_encoding_triplets) |> 
+        # Reduce daily to the relevant variables to not clutter the output df 
+        dplyr::select(dplyr::all_of(relevant_variables_daily)) |> 
+        # Propofol has NA values where no propofol was given. Replace these NAs with 0
+        dplyr::mutate(
+            propofol = dplyr::if_else(is.na(propofol), 0, propofol)
+        )
 
     ################################################## Patient ################################################## 
     # Following fully based on preproc-data Script. 
@@ -44,7 +51,10 @@ load_data = function(
 
     patient = haven::read_sas(paste0(sas_data_path, "patientinfo.sas7bdat"), encoding = sas_encoding) |> 
         # Fix colnames
-        rename_cols(rename_list = patient_rename_list) 
+        rename_cols(rename_list = patient_rename_list) |> 
+        # TODO: 
+        # Remove later on further down. Now put it here for the code to break if I ever use this thing...
+        dplyr::select(-combined_id)
 
     # Need to extend the column names to exclude from the orig_ prefix before proceeding
     excluded_cols_for_orig_prefix = c(excluded_cols_for_orig_prefix, patient |> dplyr::select(contains("date")) |> names())
@@ -66,10 +76,19 @@ load_data = function(
     ## Patient - Data Set
     # Initially: 21_100 rows = patients
     removed_patient = tibble::tibble(
-        combined_id = character(),
+        study_id= character(),
         cause = character(),
         comment = character()
     )
+
+    # 0) Remove patients with missing values in daily data set. All of the remaining variables in daily are relevant for the analysis
+    removed_patient = daily[!complete.cases(daily), ] |> 
+        dplyr::summarise(.by = study_id) |> 
+        add_to_be_removed(
+            df_base = removed_patient, 
+            cause = "missing values", 
+            comment = "missing values in daily data set"
+        )
 
     # 1) MV discontinuation before or equal to MV start
     removed_patient = patient |> 
@@ -95,12 +114,12 @@ load_data = function(
     # 2 seem to be just inaccurateley timed in the system. Keep them.
     patient |> 
         dplyr::filter(hospital_discharge_date < icu_discharge_date) |> 
-        dplyr::select(combined_id, hospital_discharge_date, icu_discharge_date) |> 
+        dplyr::select(study_id, hospital_discharge_date, icu_discharge_date) |> 
         dplyr::mutate(time_diff = icu_discharge_date - hospital_discharge_date) 
 
     removed_patient = patient |> 
         dplyr::filter(hospital_discharge_date < icu_discharge_date) |> 
-        dplyr::select(combined_id, hospital_discharge_date, icu_discharge_date) |> 
+        dplyr::select(study_id, hospital_discharge_date, icu_discharge_date) |> 
         dplyr::mutate(time_diff = icu_discharge_date - hospital_discharge_date) |> 
         dplyr::filter(time_diff > 3) |>  
         add_to_be_removed(
@@ -172,7 +191,7 @@ load_data = function(
             names_to = "event_type",
             values_to = "event_date"
         ) |> 
-        dplyr::group_by(combined_id) |> 
+        dplyr::group_by(study_id) |> 
         dplyr::filter(event_date > death) |> 
         add_to_be_removed(
             df_base = removed_patient, 
@@ -188,11 +207,11 @@ load_data = function(
             names_to = "event_type",
             values_to = "event_date"
         ) |> 
-        dplyr::group_by(combined_id) |> 
+        dplyr::group_by(study_id) |> 
         dplyr::filter(event_date < admission | event_date > discharge) |> 
-        dplyr::select(combined_id, admission, event_type, event_date) |> 
+        dplyr::select(study_id, admission, event_type, event_date) |> 
         dplyr::ungroup() |> 
-        dplyr::summarise(.by = combined_id) |> 
+        dplyr::summarise(.by = study_id) |> 
         add_to_be_removed(
             df_base = removed_patient, 
             cause = "inconsistent", 
@@ -206,7 +225,7 @@ load_data = function(
     removed_patient = patient |> 
         dplyr::mutate(diff = as.numeric(difftime(mv_discontinued_date, icu_discharge_date, units = "days"))) |> 
         dplyr::filter(diff > 1) |> 
-        dplyr::summarise(.by = combined_id) |> 
+        dplyr::summarise(.by = study_id) |> 
         add_to_be_removed(
             df_base = removed_patient, 
             cause = "inconsistent", 
@@ -216,7 +235,7 @@ load_data = function(
     # 13) Remove patients from year 2010 because data protocol was not followed
     removed_patient = patient |> 
         dplyr::filter(year == 2010) |> 
-        dplyr::summarise(.by = combined_id) |> 
+        dplyr::summarise(.by = study_id) |> 
         add_to_be_removed(
             df_base = removed_patient, 
             cause = "excluded", 
@@ -225,7 +244,7 @@ load_data = function(
 
     # FIRST Filter of all patients to reduce computational burden in following data setup
     patient = patient |> 
-        dplyr::filter(!combined_id %in% removed_patient$combined_id) 
+        dplyr::filter(!study_id %in% removed_patient$study_id) 
 
     # Create own new variables
     # NOTE: ALL durations are (date - date + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
@@ -463,7 +482,7 @@ load_data = function(
 
     # (SECOND TIME) Remove patients we identified to have a reason for exclusion
     patient = patient |> 
-        dplyr::filter(!combined_id %in% removed_patient$combined_id) 
+        dplyr::filter(!study_id %in% removed_patient$study_id) 
 
 
     # TODO: Would be nice to put this into an extra function. Looks messy
@@ -481,7 +500,7 @@ load_data = function(
         dplyr::filter(event != "end_of_obs_date") |>  # This date was only used to identify censored observations
         dplyr::rename(death_date = death) |> 
         dplyr::filter(event_date == death_date) |> 
-        dplyr::select(combined_id, death_date, event, event_date) 
+        dplyr::select(study_id, death_date, event, event_date) 
     # Quick summary:
     # entires_to_na |> dplyr::summarise(.by = event_type, count = dplyr::n()) 
 
@@ -500,12 +519,11 @@ load_data = function(
             values_from = event_date,
             values_fill = FALSE
         ) 
-
     
     entries_with_na = entries_to_na |> 
         dplyr::left_join(
-            patient |> dplyr::select(combined_id, colnames_to_replace), # Join with patient data set to get all date columns
-            by = "combined_id",
+            patient |> dplyr::select(study_id, colnames_to_replace), # Join with patient data set to get all date columns
+            by = "study_id",
             suffix = c("", "_lookup")
         ) |> 
         dplyr::mutate(
@@ -562,7 +580,7 @@ load_data = function(
     # --- INTO FUNC END
     
     # Replace the date with NA where date is same as at death date
-    patient[patient$combined_id %in% entries_with_na$combined_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
+    patient[patient$study_id %in% entries_with_na$study_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
 
     # Asserts ---
 
@@ -645,11 +663,11 @@ load_data = function(
                 names_to = "event_type",
                 values_to = "event_date"
             ) |> 
-            dplyr::group_by(combined_id) |> 
+            dplyr::group_by(study_id) |> 
             dplyr::filter(event_date < admission | event_date > discharge) |> 
-            dplyr::select(combined_id, admission, event_type, event_date) |> 
+            dplyr::select(study_id, admission, event_type, event_date) |> 
             dplyr::ungroup() |> 
-            dplyr::summarise(.by = combined_id) |> 
+            dplyr::summarise(.by = study_id) |> 
             nrow()) != 0
     assertthat::assert_that(!has_events_outside_observation_frame, msg = "Patients have events BEFORE hospital admission or AFTER hospital discharge")
 
@@ -720,14 +738,14 @@ load_data = function(
                 names_to = "event_type",
                 values_to = "event_date"
             ) |> 
-            dplyr::group_by(combined_id) |> 
+            dplyr::group_by(study_id) |> 
             dplyr::filter(event_date > death) |> 
             nrow()) == 0
     assertthat::assert_that(has_no_events_after_death, msg = "There are subjects with events after death.")
 
     # Check that no patient has any event at the same time as their time of death
     has_no_simultaneous_event_with_death = patient |> 
-        dplyr::select(combined_id, death = death_date, ends_with("_date"), -end_of_obs_date) |> 
+        dplyr::select(study_id, death = death_date, ends_with("_date"), -end_of_obs_date) |> 
         dplyr::filter(
             dplyr::if_any(
                 ends_with("_date"), 
@@ -941,85 +959,78 @@ load_data = function(
     assertthat::assert_that(!NAs_in_completed_mv_duration, msg = "NAs in completed_mv_duration")
 
 
-    ## 1) Filters and asserts for daily data? Like filter missing patients with missing info? 
+    ##########################################################################################################
+    ########################################## Merge DAILY into patient / patient_long #######################
+    ##########################################################################################################
+    # TODO: Check that no NAs where other asserts are
+    # TODO: Check that nutrition route only contains oral or parenteral 
+
     # Reduce daily to the study_ids that remain relevant
-    daily = daily |> dplyr::filter(study_id %in% patient$study_id)
-
-    # Reduce daily to the relevant variables to not clutter the output df 
     daily = daily |> 
-        dplyr::select(dplyr::all_of(relevant_variables_daily))
+        dplyr::filter(study_id %in% patient$study_id) 
 
-    # TODO: Improve this or find other solution
-    # Missing variables of interst 
-    # 1) Fit models
-    protein_impute = lm(total_protein_g ~ splines::bs(total_calories_kcal), data = daily)
-    calories_impute = lm(total_calories_kcal ~ splines::bs(goal_calories_kcal), data = daily)
-
-    # 2) Impute values
-    daily = daily |> 
-        dplyr::mutate(
-            total_calories_kcal = dplyr::if_else(is.na(total_calories_kcal), predict(calories_impute, newdata = data.frame(goal_calories_kcal = goal_calories_kcal)), total_calories_kcal),
-            total_protein_g = dplyr::case_when(
-                is.na(total_protein_g) ~ predict(protein_impute, newdata = data.frame(total_calories_kcal = total_calories_kcal)), 
-                total_protein_g < -1 ~ predict(protein_impute, newdata = data.frame(total_calories_kcal = total_calories_kcal)),
-                TRUE ~ total_protein_g
-            )
-        )
-
+    # NOTE: We filtered incomplete cases before, such that daily only consists of complete cases
 
     # Create / fix variables of interest
+    daily = daily |> 
+        dplyr::summarise(
+            .by = study_id, 
+        # - weight: use for "per kg" variables
+            weight_kg = mean(weight_kg), # weight should not really vary over the 4 days anyway
         # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission) 
             # Variable: oral_nutrition_yn 
             # TODO: Put into categorical variable: oral, parenteral, missing 
+            n_days_oral_nutrition_d1_4 = sum(has_oral_nutrition),
         # - number of days with protein intake < 0.8 g/kg day 
             # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
             # TODO: totalprotein / kg
+            n_days_low_protein_intake_d1_4 = sum(total_protein_g / weight_kg < low_protein_threshold),
         # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
             # Variable: totalcalories !! RENAME
+            n_days_low_calorie_intake_d1_4 = sum(total_calories_kcal / goal_calories_kcal < low_calorie_ratio_threshold),
         # - number of days with propofol therapy between days 0-4 post admission
             # Variable: propofol_yn (25 missing)
-        # - weight: use for "per kg" variables
-    daily = daily |> 
-        # TODO: Check that no NAs
-        dplyr::mutate(
-            nutrition_route = as.factor(dplyr::case_when(
-                has_oral_nutrition == TRUE ~ "oral",
-                has_oral_nutrition == FALSE ~ "parenteral",
-                is.na(has_oral_nutrition) ~ "missing",
-                TRUE ~ NA
-            )),
-            propofol = dplyr::if_else(is.na(propofol), 0, propofol)
-        ) |> 
-        # ! Nutze Anteile an beobachteten Tagen, weil NAs in Tagen möglich und dann cumsum NAs oder 0 für Nas 
-        dplyr::mutate(
-            n_days_propofol_tv = cumsum(propofol > 0),
+            n_days_propofol_d1_4 = sum(propofol > 0)
+        )
 
-            # For how many of the passed days was the protein consumption low? 
-            # ISSUE: How to deal with NAs? --> Either NAs are counted as day of high enough protein intake (NA as 1) or not (NA as 0)
-            # SOLUTION: Use ratio of low protein days relative to number of recorded days
-                # Not sure if I should also include the number of days I have information on... 
-                # bc then: ratio = 0.5 for 2 days is different to 0.5 for 4 days
-            has_protein = !is.na(total_protein_g),
-            n_days_protein_measured = cumsum(has_protein),
-            # Was protein consumption below the threshold on a given day
-            low_protein = total_protein_g / weight_kg < low_protein_threshold, 
-            n_days_low_protein_tv = cumsum(tidyr::replace_na(low_protein, 0)),
-            # --- Variable of interest --- 
-            # Of how many of the measured days was the protein low
-            low_protein_day_ratio_tv = n_days_low_protein_tv / n_days_protein_measured,
+        # dplyr::mutate(
+        #     nutrition_route = as.factor(dplyr::case_when(
+        #         has_oral_nutrition == TRUE ~ "oral",
+        #         has_oral_nutrition == FALSE ~ "parenteral",
+        #         is.na(has_oral_nutrition) ~ "missing",  # Should not appear
+        #         TRUE ~ NA                               # Should not appear
+        #     ))
+        # ) |> 
+        # # ! Nutze Anteile an beobachteten Tagen, weil NAs in Tagen möglich und dann cumsum NAs oder 0 für Nas 
+        # dplyr::mutate(
+        #     n_days_propofol_tv = cumsum(propofol > 0),
 
-            # Same logic as above...
-            has_calories = !is.na(total_calories_kcal),
-            n_days_calories_measured = cumsum(has_calories),
-            low_calories = total_calories_kcal / goal_calories_kcal < low_calorie_ratio_threshold,
-            n_days_low_calories_tv = cumsum(tidyr::replace_na(low_calories, 0)),
-            low_calorie_day_ratio_tv = n_days_low_calories_tv / n_days_calories_measured,
+        #     # For how many of the passed days was the protein consumption low? 
+        #     # ISSUE: How to deal with NAs? --> Either NAs are counted as day of high enough protein intake (NA as 1) or not (NA as 0)
+        #     # SOLUTION: Use ratio of low protein days relative to number of recorded days
+        #         # Not sure if I should also include the number of days I have information on... 
+        #         # bc then: ratio = 0.5 for 2 days is different to 0.5 for 4 days
+        #     has_protein = !is.na(total_protein_g),
+        #     n_days_protein_measured = cumsum(has_protein),
+        #     # Was protein consumption below the threshold on a given day
+        #     low_protein = total_protein_g / weight_kg < low_protein_threshold, 
+        #     n_days_low_protein_tv = cumsum(tidyr::replace_na(low_protein, 0)),
+        #     # --- Variable of interest --- 
+        #     # Of how many of the measured days was the protein low
+        #     low_protein_day_ratio_tv = n_days_low_protein_tv / n_days_protein_measured,
 
-            .by = study_id
-        )  
-        # dplyr::select(
-        #     -c(has_oral_nutrition, n_days_protein_measured, n_days_calories_measured)
-        # )
+        #     # Same logic as above...
+        #     has_calories = !is.na(total_calories_kcal),
+        #     n_days_calories_measured = cumsum(has_calories),
+        #     low_calories = total_calories_kcal / goal_calories_kcal < low_calorie_ratio_threshold,
+        #     n_days_low_calories_tv = cumsum(tidyr::replace_na(low_calories, 0)),
+        #     low_calorie_day_ratio_tv = n_days_low_calories_tv / n_days_calories_measured,
+
+        #     .by = study_id
+        # )  
+        # # dplyr::select(
+        # #     -c(has_oral_nutrition, n_days_protein_measured, n_days_calories_measured)
+        # # )
 
     # MAYBE: Impute missing values using total_calories or goal_calories? And then put probability of having reaching the limit? 
     # Add probability to days; maybe also include disease or something? Not sure... Also, how does that behave with future model I fit? Do I need to consider the uncertainty somehow? (Bayes? lol)
@@ -1043,40 +1054,45 @@ load_data = function(
     # 3) Merge daily and patient long
     # Note: Add to LONG format because new variables may be time-varying 
     # Also: Use LOCF join bc not all c(study_id, time) combinatios may exist in the patient_long 
-    patient_info_not_in_daily = setdiff(names(patient_long), names(daily))
-    daily_info_not_in_patient = setdiff(names(daily), names(patient_long))
+    # patient_info_not_in_daily = setdiff(names(patient_long), names(daily))
+    # daily_info_not_in_patient = setdiff(names(daily), names(patient_long))
 
 
     # TODO: Put this check into one function call. Should be pretty easy there
     # Check if this code removes NAs in patient_long where NAs should actually be... 
         # Not sure if this might fill NAs where observations are actually missing
-    has_NA_prior_patient_long = is.na(patient_long)
-    patient_long_prior_names = names(patient_long)
-    patient_long_prior_rows = (patient_long |> dplyr::mutate(row_id = paste0("id:", study_id, "_t:", time)))$row_id
+    # has_NA_prior_patient_long = is.na(patient_long)
+    # patient_long_prior_names = names(patient_long)
+    # patient_long_prior_rows = (patient_long |> dplyr::mutate(row_id = paste0("id:", study_id, "_t:", time)))$row_id
 
     patient_long = patient_long |> 
-        dplyr::full_join(
+        dplyr::left_join(
             daily,
-            by = c("study_id", "time"),
+            by = "study_id",
             suffix = c("", "_daily")
-        ) |> 
-        dplyr::arrange(study_id, time) |> 
-        dplyr::group_by(study_id) |> 
-        # Fill now missing entries with above value. 
-        # NOTE: All subjects have an event at time = 0 and daily starts at 1 s.t. all patients have one row to copy from
-        tidyr::fill(.direction = "down", patient_info_not_in_daily) |> 
-        tidyr::fill(.direction = "down", daily_info_not_in_patient) |> 
-        dplyr::ungroup() 
+        ) 
+        # dplyr::full_join(
+        #     daily,
+        #     by = c("study_id", "time"),
+        #     suffix = c("", "_daily")
+        # ) |> 
+        # dplyr::arrange(study_idime) |> 
+        # dplyr::group_by(study_id) |> 
+        # # Fill now missing entries with above value. 
+        # # NOTE: All subjects have an event at time = 0 and daily starts at 1 s.t. all patients have one row to copy from
+        # tidyr::fill(.direction = "down", patient_info_not_in_daily) |> 
+        # tidyr::fill(.direction = "down", daily_info_not_in_patient) |> 
+        # dplyr::ungroup() 
     
-    has_same_patient_NAs = all(has_NA_prior_patient_long == is.na(patient_long |> dplyr::filter(paste0("id:", study_id, "_t:", time) %in% patient_long_prior_rows) |> dplyr::select(dplyr::all_of(patient_long_prior_names))))
+    # has_same_patient_NAs = all(has_NA_prior_patient_long == is.na(patient_long |> dplyr::filter(paste0("id:", study_id, "_t:", time) %in% patient_long_prior_rows) |> dplyr::select(dplyr::all_of(patient_long_prior_names))))
     # TODO assertthat...
     # TODO has_same_NAs_daily = 
     # TODO Check that no _daily in resulting df. Else, name clash --> redundant info or different info, but resolve name clash
     # TODO: has_oral_nutrition contains NA bc we actually have no information here... How do I handle this? 
 
-    remove = daily |> dplyr::filter(is.na(total_protein_g) | is.na(total_calories_kcal)) |> dplyr::summarise(.by = study_id)
-    patient = patient |> dplyr::filter(!study_id %in% remove$study_id)
-    patient_long = patient_long |> dplyr::filter(!study_id %in% remove$study_id)
+    # remove = daily |> dplyr::filter(is.na(total_protein_g) | is.na(total_calories_kcal)) |> dplyr::summarise(.by = study_id)
+    # patient = patient |> dplyr::filter(!study_id %in% remove$study_id)
+    # patient_long = patient_long |> dplyr::filter(!study_id %in% remove$study_id)
 
 
     ## 4) Assert Cases for newly created variables

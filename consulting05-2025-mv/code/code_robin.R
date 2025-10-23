@@ -28,9 +28,6 @@ print(plt)
 test = readRDS("consulting05-2025-mv/results/TimeVaryingMVdurationCoef/DEFAULT.Rds")
 test$aic
 
-
-
-
 ####################################
 # Bayesian Model 
 ####################################
@@ -360,3 +357,83 @@ lattice::xyplot(nelaal)
 aj = etm::etm(df_mvna, states, transition_matrix, "cens", s = 0)
 plot(aj)
 lattice::xyplot(aj)
+
+
+
+
+
+
+
+
+############ Presentation setup
+source("consulting05-2025-mv/code/models/function.R")
+
+patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds") 
+ped = create_ped_data(patient_long, draw_subsample = FALSE)
+ped = ped |> 
+    # Categorical: 
+    dplyr::mutate(
+        n_days_low_protein_after_day4 = after_day4_indicator * n_days_low_protein_tv,
+        n_days_low_calories_after_day4 = after_day4_indicator * n_days_low_calories_tv,
+        n_days_propofol_after_day4 = after_day4_indicator * n_days_propofol_tv,
+        # Nutrition route: oral, parenteral(reference)
+        nutrition_route_oral = dplyr::if_else(nutrition_route == "oral", 1, 0),
+        # Year: 2007 2008 2009 2011 2013 2014
+        year_2008 = dplyr::if_else(year == 2008, 1, 0),
+        year_2009 = dplyr::if_else(year == 2009, 1, 0),
+        year_2011 = dplyr::if_else(year == 2011, 1, 0),
+        year_2013 = dplyr::if_else(year == 2013, 1, 0),
+        year_2014 = dplyr::if_else(year == 2014, 1, 0),
+        # Primary diagnosis: respiratory(reference), sepsis, cardio-vascular, neurologic, metabolic, gastrointestinal, missing, orthopedic/trauma, renal  
+        primary_diagnosis_sepsis = dplyr::if_else(primary_diagnosis == "sepsis", 1, 0),
+        primary_diagnosis_cardio_vascular = dplyr::if_else(primary_diagnosis == "cardio-vascular", 1, 0),
+        primary_diagnosis_neurologic = dplyr::if_else(primary_diagnosis == "neurologic", 1, 0),
+        primary_diagnosis_metabolic = dplyr::if_else(primary_diagnosis == "metabolic", 1, 0),
+        primary_diagnosis_gastrointestinal = dplyr::if_else(primary_diagnosis == "gastrointestinal", 1, 0),
+        primary_diagnosis_missing = dplyr::if_else(primary_diagnosis == "missing", 1, 0),
+        primary_diagnosis_orthopedic_trauma = dplyr::if_else(primary_diagnosis == "orthopedic/trauma", 1, 0),
+        primary_diagnosis_renal = dplyr::if_else(primary_diagnosis == "renal", 1, 0),
+        # Admission type: surgical elective, medical, surgical emergency (reference)
+        admission_type_medical = dplyr::if_else(admission_type == "medical", 1, 0),
+        admission_type_elective = dplyr::if_else(admission_type == "surgical elective", 1, 0),           
+        # Sex: male (reference), female 
+        sex_female = dplyr::if_else(sex == "female", 1, 0),
+        transition_starts_from_mv_no = dplyr::if_else(grepl("5->", transition), 1, 0)  # Transition numbers are based on the order of the levels of the transition factor
+    )
+
+mdl_path = "consulting05-2025-mv/results/"
+
+# Smooth terms for time-constant numerical variables
+smooth_numericals = readRDS(paste0(mdl_path, "SmoothNumericalByTransition/smoothTimeConstNumericals.Rds"))
+summary(smooth_numericals)
+pammtools::gg_smooth(ped, smooth_numericals, "completed_mv_duration")
+
+# Coefficient of mvduration allowed to vary over time
+time_varying_mvduration = readRDS(paste0(mdl_path, "TimeVaryingMVdurationCoef/DEFAULT.Rds"))
+summary(time_varying_mvduration)
+
+# Tensor product smooth of mvduration and time
+tensor_mvduration_time = readRDS(paste0(mdl_path, "TensorMVdurationTime/DEFAULT.Rds"))
+summary(tensor_mvduration_time)
+
+
+
+# model selection for time varying 4 days
+mdl_path = "consulting05-2025-mv/results/n_days_model_comparison/"
+
+all_in_one = readRDS(paste0(mdl_path, "all_in_one_variable/", "discrete_time_model.Rds"))
+all_in_one$aic
+
+
+after_only = readRDS(paste0(mdl_path, "only_time_const_after4/", "discrete_time_model.Rds"))
+after_only$aic
+
+before_only = readRDS(paste0(mdl_path, "only_time_varying_first4/", "discrete_time_model.Rds"))
+before_only$aic
+
+separate_vars = readRDS(paste0(mdl_path, "separate_variables/", "discrete_time_model.Rds"))
+summary(separate_vars)
+separate_vars$aic
+
+
+
