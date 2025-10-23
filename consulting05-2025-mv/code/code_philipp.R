@@ -3,6 +3,7 @@ library(lattice)
 library(etm)
 library(mvna)
 library(lubridate) 
+library(survival)
 
 patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
 
@@ -579,3 +580,191 @@ xyplot(nelaal)
 # aalen johansen
 aj <- etm(transitions_etm, state_names, trans_mat, "cens", s = 0)
 xyplot(aj)
+
+
+################################
+##### Sensitivity Analysis #####
+################################
+
+library(tidyverse)
+library(survival)
+library(lattice)
+
+setwd("/home/icuanalyses")
+source("consulting05-2025-mv/code/models/function.R")
+
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
+patient_transitions <- create_model_df(patient_long)
+patient_transitions <- patient_transitions |> dplyr::mutate(
+    from = state,
+    to = next_state
+) |> dplyr::select(study_id, tstart, tstop, from, to, transition, censored, age, sex)
+
+# 1304 rows with tstart == tstop   only 933 now???
+patient_transitions |> filter(tstart == tstop) |> nrow()
+# remove these patients 
+remove_id <- patient_transitions |> filter(tstart == tstop) |> pull(study_id) |> unique()
+patient_transitions <- patient_transitions |> filter(!(study_id %in% remove_id))
+
+
+# calculate time being mechanically ventilated for each row
+patient_transitions <- patient_transitions |>
+  group_by(study_id) |>
+  arrange(tstart, tstop, .by_group = TRUE) |>
+  mutate(
+    # flag if ventilated during this interval
+    mv_on = ifelse(from == "mv:yes", TRUE, FALSE),
+    
+    # interval length
+    interval = tstop - tstart,
+    
+    # cumulative ventilation time up to each row
+    cum_mv = cumsum(ifelse(mv_on, interval, 0)),
+    
+    # freeze the clock once MV stops
+    time_mv = cummax(ifelse(mv_on, cum_mv, lag(cum_mv, default = 0)))
+  ) |>
+  select(-mv_on, -interval, -cum_mv) |>   
+  ungroup()
+
+
+### no cutoff ###
+# set status to 0 for everything except transitions to death
+patient_transitions_cens <- patient_transitions |> mutate(
+  status = case_when(
+    censored == TRUE ~ 0,
+    to != "death" ~ 0,
+    TRUE ~ 1
+  )
+)
+
+# cox model
+cph_no_cutoff <- coxph(
+  formula = Surv(
+    time = tstart,
+    time2 = tstop,
+    event = status
+  ) ~ time_mv + age,
+  data = patient_transitions_cens,
+  id = study_id
+)
+
+cph_no_cutoff
+
+
+### different cutoffs ###
+# create time_since_intub variable to determine cutoffs
+
+patient_trans_intub <- patient_transitions |>
+  group_by(study_id) |>
+  arrange(tstart, tstop, .by_group = TRUE) |>
+  mutate(
+    # Find the first tstart where MV begins, safely
+    intubation_time = if (any(from == "mv:yes")) {
+      min(tstart[from == "mv:yes"])
+    } else {
+      NA_real_
+    },
+    
+    # Time since intubation = tstop - time MV started
+    time_since_intub = ifelse(!is.na(intubation_time),
+                              tstop - intubation_time,
+                              NA_real_)
+  ) |> 
+  select(-intubation_time) |>
+  ungroup()
+
+
+sum(is.na(patient_trans_intub$time_since_intub))
+
+no_mv_id <- patient_trans_intub |> filter(is.na(time_since_intub)) |> pull(study_id) |> unique()
+test <- patient_trans_intub |> filter(study_id %in% no_mv_id)
+# patients who have mv_start and mv_discontinued at time 0. trnsitions dont show in patient_transitions
+# mv duration is set to 1 so they arent filtered out
+# TODO: how to deal with them
+# for now: remove
+patient_trans_intub <- patient_trans_intub |> filter(!(study_id %in% no_mv_id))
+
+
+# function to split death at specified cutoff
+split_death_events <- function(df, cutoff) {
+  df |>
+    mutate(
+      # classify death 
+      to = case_when(
+        to == "death" & time_since_intub <= cutoff ~ "illness_death",
+        to == "death" & time_since_intub >  cutoff ~ "ventilator_death",
+        TRUE ~ to
+      ),
+      # update transition
+      transition = paste(from, "->", to)
+    )
+}
+
+
+### cutoff 2 days ###
+patient_trans_2 <- split_death_events(patient_trans_intub, cutoff = 2)
+
+# set status to 0 for everything except transitions to ventilator_death
+patient_trans_cens_2 <- patient_trans_2 |> mutate(
+  status = case_when(
+    censored == TRUE ~ 0,
+    to != "ventilator_death" ~ 0,
+    TRUE ~ 1
+  )
+)
+
+# only 4 people below threshold -> set higher
+patient_trans_cens_2 |> filter(to == "illness_death") |> nrow()
+
+
+### cutoff 5 days ###
+patient_trans_5 <- split_death_events(patient_trans_intub, cutoff = 5)
+
+# set status to 0 for everything except transitions to ventilator_death
+patient_trans_cens_5 <- patient_trans_5 |> mutate(
+  status = case_when(
+    censored == TRUE ~ 0,
+    to != "ventilator_death" ~ 0,
+    TRUE ~ 1
+  )
+)
+
+# cox model
+cph_5 <- coxph(
+  formula = Surv(
+    time = tstart,
+    time2 = tstop,
+    event = status
+  ) ~ time_mv + age,
+  data = patient_trans_cens_5,
+  id = study_id
+)
+
+cph_5
+
+
+### cutoff 10 days ###
+patient_trans_10 <- split_death_events(patient_trans_intub, cutoff = 10)
+
+# set status to 0 for everything except transitions to ventilator_death
+patient_trans_cens_10 <- patient_trans_10 |> mutate(
+  status = case_when(
+    censored == TRUE ~ 0,
+    to != "ventilator_death" ~ 0,
+    TRUE ~ 1
+  )
+)
+
+# cox model
+cph_10 <- coxph(
+  formula = Surv(
+    time = tstart,
+    time2 = tstop,
+    event = status
+  ) ~ time_mv + age,
+  data = patient_trans_cens_10,
+  id = study_id
+)
+
+cph_10

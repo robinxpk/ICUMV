@@ -185,7 +185,7 @@ tmat = transMat(
         to_indices_from_state = match(transitions_from_state$to, state_id) |> sort()
     }),
     names = state_id
-)
+)  # tmat needs to have numerical row + column names for events(patient_transitions_cf) to work
 
 
 

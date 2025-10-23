@@ -1,3 +1,6 @@
 data
 sasdata
 consulting05-2025-mv/results/
+*.Rds
+*.RDS
+*.rds
