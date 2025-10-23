@@ -11,6 +11,7 @@ libs = c(
     "mvna",
     "tidyverse",
     "ggplot2",
+    "GGally",
     "withr", # To securely open files and write content (used for logging)
     "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital

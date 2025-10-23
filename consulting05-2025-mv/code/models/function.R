@@ -171,3 +171,276 @@ create_per_transition_single_state_task = function(task_multi_state, .transition
         event = 'status'
     )
 }
+
+create_ped_data = function(patient_long, draw_subsample = FALSE, n_subsample = 100){
+    patient_transitions = create_model_df(
+        patient_long,
+        rename_mapping = list(
+                "study_id" = "id", 
+                "state" = "from",
+                "next_state" = "to"
+            )
+        ) |> 
+        dplyr::mutate(
+            transition = dplyr::if_else(grepl("censored", transition), "cens", transition)
+        )
+
+    # Use pammtools to add counterfactual transitions for every id 
+    patient_transitions = patient_transitions |>     
+        pammtools::add_counterfactual_transitions(
+            from_col = "from",
+            to_col = "to",
+            transition_col = "transition"
+        )
+    # TODO: ISSUE --- pammtools related ---
+    # Internally, the package uses numbers for transitions, not the factor levels
+    ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
+    # Thus, map factors to integers
+    states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
+    state_id = setNames(seq_along(states), states)
+    state_id_inv <- setNames(names(state_id), state_id) 
+    ### --- TODO: Mit anderen die Zahlen klären
+    patient_transitions = patient_transitions |> 
+        tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
+        dplyr::mutate(
+            transition_label = transition,
+            from = state_id[from_lab],
+            to   = state_id[to_lab],
+            transition = paste(from, to, sep = "->")
+        ) 
+
+    patient_transitions = patient_transitions |> 
+        dplyr::mutate(
+            before_day4_indicator = dplyr::if_else(tstop <= 3, TRUE, FALSE), # NOTE: Use time <= 3 bc time starts at 0
+            after_day4_indicator = dplyr::if_else(tstop > 3, TRUE, FALSE)
+        )
+
+    # TODO: For now, use subsample; remove later
+    if (draw_subsample){
+        sample_ids = sample(unique(patient_transitions$id), n_subsample)
+        patient_transitions = patient_transitions |> dplyr::filter(id %in% sample_ids)
+    }
+
+
+    ped = pammtools::as_ped(
+        data = patient_transitions,
+        formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration + icu_id + before_day4_indicator + after_day4_indicator,  # + RANDOM EFFECT (FRAILTY)
+        transition = "transition",
+        id = "id",
+        cut = seq(from = 0, to = 60, by = 1)
+    ) 
+    ped$transition = factor(ped$transition, levels = unique(ped$transition))
+
+    # Save transition mapping as attribute
+    transition_mapping = patient_transitions |> dplyr::select(transition, transition_label) |> unique() 
+    attr(ped, "transition_mapping") = setNames(transition_mapping$transition_label, transition_mapping$transition)
+    
+
+    return(ped)
+}
+
+
+select_strata = function(
+    ped,
+    save_mdl = TRUE,
+    mdl_path = "consulting05-2025-mv/results/",
+    mdl_name = "DEFAULT",
+    save_plots = TRUE,
+    plt_path = "consulting05-2025-mv/results/",
+    debug = TRUE
+){
+    # Use PEM to identify the necessary strata, i.e. the variables for which PH assumption is violated
+    # baseline: Assumes all PH. Use Schoenfeld residuals to identify variables violating PH
+        # Fit model with selected strata
+            # Initial model: I use no strata I guess...
+            # -> Can I use something like forward selection to identify relevant strata?
+            # Maybe as "backup" for the Schoenfeld residuals approach
+
+    # NOTE: To manually calculate the Schoenfeld residuals, adjust the data to be dummy encoded for all categorical variables
+    #       This is because the residuals are calculated per variable, so for categorical variables, we need to have them as separate variables
+    #       Alternatively, use model.matrix() to get the design matrix and calculate the residuals based on that
+    ped = ped |> 
+        # Categorical: 
+        dplyr::mutate(
+            n_days_low_protein_after_day4 = after_day4_indicator * n_days_low_protein_tv,
+            n_days_low_calories_after_day4 = after_day4_indicator * n_days_low_calories_tv,
+            n_days_propofol_after_day4 = after_day4_indicator * n_days_propofol_tv,
+            # Nutrition route: oral, parenteral(reference)
+            nutrition_route_oral = dplyr::if_else(nutrition_route == "oral", 1, 0),
+            # Year: 2007 2008 2009 2011 2013 2014
+            year_2008 = dplyr::if_else(year == 2008, 1, 0),
+            year_2009 = dplyr::if_else(year == 2009, 1, 0),
+            year_2011 = dplyr::if_else(year == 2011, 1, 0),
+            year_2013 = dplyr::if_else(year == 2013, 1, 0),
+            year_2014 = dplyr::if_else(year == 2014, 1, 0),
+            # Primary diagnosis: respiratory(reference), sepsis, cardio-vascular, neurologic, metabolic, gastrointestinal, missing, orthopedic/trauma, renal  
+            primary_diagnosis_sepsis = dplyr::if_else(primary_diagnosis == "sepsis", 1, 0),
+            primary_diagnosis_cardio_vascular = dplyr::if_else(primary_diagnosis == "cardio-vascular", 1, 0),
+            primary_diagnosis_neurologic = dplyr::if_else(primary_diagnosis == "neurologic", 1, 0),
+            primary_diagnosis_metabolic = dplyr::if_else(primary_diagnosis == "metabolic", 1, 0),
+            primary_diagnosis_gastrointestinal = dplyr::if_else(primary_diagnosis == "gastrointestinal", 1, 0),
+            primary_diagnosis_missing = dplyr::if_else(primary_diagnosis == "missing", 1, 0),
+            primary_diagnosis_orthopedic_trauma = dplyr::if_else(primary_diagnosis == "orthopedic/trauma", 1, 0),
+            primary_diagnosis_renal = dplyr::if_else(primary_diagnosis == "renal", 1, 0),
+            # Admission type: surgical elective, medical, surgical emergency (reference)
+            admission_type_medical = dplyr::if_else(admission_type == "medical", 1, 0),
+            admission_type_elective = dplyr::if_else(admission_type == "surgical elective", 1, 0),           
+            # Sex: male (reference), female 
+            sex_female = dplyr::if_else(sex == "female", 1, 0),
+            transition_starts_from_mv_no = dplyr::if_else(grepl("5->", transition), 1, 0)  # Transition numbers are based on the order of the levels of the transition factor
+        )
+
+    baseline = mgcv::bam(
+        formula = ped_status ~ transition +  
+                                # s(tend, by = transition, bs = "cr") + # bs = "tp" vs. bs = "cr"? Seems to be data set size related. See: Wood - GAMs p. 219
+                                # Time varying variables
+                                # For now: time varying until day 4, then const. for baseline. 
+                                # TODO: Come back after model comparison among the 3 alternatives and adjust the model. Then, re-run strata selection again. If other strata model is identified, re-run the model comparison with the new strata model
+                                # n_days_low_protein_before_day4 + n_days_low_calories_before_day4 + n_days_propofol_before_day4 +    # Numerical
+                                n_days_low_protein_after_day4 + n_days_low_calories_after_day4 + n_days_propofol_after_day4 +         # Numerical
+                                # completed_mv_duration + 
+                                # # Add time varying coefficient
+                                # s(tend, by = completed_mv_duration) + 
+                                ti(tend, completed_mv_duration, by = transition) + 
+                                # Time constant variables
+                                ### Factor / Categorical
+                                # nutrition_route + 
+                                nutrition_route_oral +
+                                # year + 
+                                year_2008 + year_2009 + year_2011 + year_2013 + year_2014 +
+                                # primary_diagnosis + 
+                                primary_diagnosis_sepsis + primary_diagnosis_cardio_vascular + primary_diagnosis_neurologic + primary_diagnosis_metabolic + primary_diagnosis_gastrointestinal + primary_diagnosis_missing + primary_diagnosis_orthopedic_trauma + primary_diagnosis_renal +
+                                # admission_type + 
+                                admission_type_medical + admission_type_elective +
+                                # sex +                             
+                                sex_female + 
+                                ### Numerical
+                                s(apache_score, by = transition) + s(age, by = transition) + s(bmi, by = transition) +          # Numerical
+                                # Random ICU Effect (frailty)
+                                s(icu_id, bs = "re"),  
+        discrete = TRUE,
+        family = binomial(),
+        # Gompertz: 
+        # family = binomial(link = "cloglog"),
+        data = ped,
+        method = "fREML" 
+    )
+    if (save_mdl) saveRDS(baseline, file = paste0(mdl_path, mdl_name, ".Rds"))
+
+    # Calculate multistate-Schoenfeld residuals
+    schoenfeld_residuals = calculate_multistate_schoenfeld(baseline, ped, variables = names(baseline$model)[! names(baseline$model) %in% c("ped_status", "transition", "tstart", "tstop", "tend", "icu_id")]) 
+    # test = calculate_multistate_schoenfeld(baseline, ped, variables = c("apache_score")) 
+    schoenfeld_residuals = schoenfeld_residuals |> dplyr::mutate(transition_lab = attr(ped, "transition_mapping")[transition])
+
+    # Residuals for numerical variables
+    for (var in c(
+        # "n_days_low_protein_before_day4", 
+        # "n_days_low_calories_before_day4", 
+        # "n_days_propofol_before_day4", 
+        "n_days_low_protein_after_day4", 
+        "n_days_low_calories_after_day4", 
+        "n_days_propofol_after_day4", 
+        "completed_mv_duration", "apache_score", "age", "bmi"
+    )){ 
+        plt = schoenfeld_residuals |> 
+            dplyr::filter(variable == var) |>
+            ggplot(aes(x = event_time, y = schoenfeld_residual)) +
+            geom_point() + 
+            geom_smooth(method = "loess") +
+            facet_wrap(~transition_lab) + 
+            labs(
+                title = paste("Schoenfeld residuals for", var),
+                x = "Event time",
+                y = "Schoenfeld residual (unscaled)"
+            )
+        print(plt)
+        if (save_plots) ggsave(filename = paste0(plt_path, "schoenfeld_", var, ".png"), plot = plt, width = 10, height = 6)
+    }
+
+    # Residuals for categorical variables
+    for (category in c("sex", "nutrition_route", "year", "primary_diagnosis", "admission_type")){
+        plt = schoenfeld_residuals |> 
+            dplyr::filter(grepl(category, variable)) |>
+            ggplot(aes(x = event_time, y = schoenfeld_residual, color = variable)) +
+            geom_point() + 
+            geom_smooth(method = "loess") +
+            facet_wrap(~transition_lab) + 
+            labs(
+                title = paste("Schoenfeld residuals for", category),
+                x = "Event time",
+                y = "Schoenfeld residual (unscaled)"
+            )
+        print(plt)
+        if (save_plots) ggsave(filename = paste0(plt_path, "schoenfeld_", category, ".png"), plot = plt, width = 10, height = 6)
+    }
+    if (debug) browser()
+}
+
+calculate_multistate_schoenfeld = function(mdl, data, variables){
+    # Save Schoenfeld residuals for each transition and variable in a dataframe
+    schoenfeld_residuals = data.frame(
+        transition = character(),
+        variable = character(),
+        event_time = numeric(),
+        schoenfeld_residual = numeric()
+    )
+
+    # Group data by transition and calculate Schoenfeld residuals per transition (lapply?)
+    # Check for each variable if PH holds
+
+    # Approach: 
+        # Schoenfeld residuals are defined for each covariate at each event time --> iterate through all covariates and their event time 
+        # Additionally, due to multi-state setting, do this per transition
+    for (transition in unique(data$transition)){
+        message(paste("Calculating Schoenfeld residual for transition:", transition))
+        transition_data = data |> dplyr::filter(transition == !!transition)
+        # Use only covariable names, i.e. remove ped_status and tstart, tstop bzw. tend
+        for (variable in variables){
+            message(paste("- Variable:", variable))
+            for (event_time in transition_data |> dplyr::filter(ped_status == 1) |> dplyr::summarise(.by = tend) |> dplyr::pull()){
+                # Calculate Schoenfeld residual for this transition, variable and event time
+                schoenfeld = calculate_schoenfeld_residuals(mdl = mdl, data = transition_data, transition = transition, variable = variable, event_time = event_time)
+
+                # Append to dataframe
+                schoenfeld_residuals = rbind(
+                    schoenfeld_residuals,
+                    data.frame(
+                        transition = transition,
+                        variable = variable,
+                        event_time = event_time,
+                        schoenfeld_residual = schoenfeld
+                    )
+                )
+            }
+        }
+    }
+
+    return(schoenfeld_residuals)
+}
+
+calculate_schoenfeld_residuals = function(
+    mdl, data, transition, variable, event_time
+){
+    risk_set = data |> 
+        dplyr::filter(tstart < event_time & tend >= event_time)
+
+    risk_set = risk_set |> 
+        # Set-up all variables from sa_le_w05-06 p. 26:
+        # 1) linear predictor in exp(.) 
+        # 2) weights are exp(linear predictor) / sum(exp(linear predictor))
+            # These weights are then multiplied by x_{jq} to get (weighted) expected value of variable in risk set at time t
+        dplyr::mutate(
+            linear_predictor = predict(mdl, newdata = risk_set, type = "link"),
+            exp_lp = exp(linear_predictor),
+            weight = exp_lp / sum(exp_lp)
+        ) 
+    # 3) Calculate the right part from the minus sign
+    expected_variable_value = crossprod(risk_set[[variable]], risk_set$weight)
+
+    return(
+        # Schoenfeld residual = mean(observed - expected)
+            # i.e. s_{(k), q} from slides
+        mean(risk_set[[variable]] - rep(expected_variable_value, nrow(risk_set)))
+    )
+
+}

@@ -1,5 +1,9 @@
+####################################
+# Load data section
+####################################
 source("consulting05-2025-mv/code/load_data.R")
 load_data()
+
 # Set option to have nice terminal data.frame display
 options(tibble.print_min = 10, tibble.print_max = 20)
 
@@ -13,15 +17,172 @@ patient_long_old = readRDS("consulting05-2025-mv/data/patient_long_full_dates.Rd
 patient_long_old |> dplyr::summarise(.by = time, n = dplyr::n()) |> dplyr::filter(n > 1, time >= 1)
 
 
+#### 
+# Model Comparison
+####
+mdl = readRDS("consulting05-2025-mv/results/TensorMVdurationTime/DEFAULT.Rds")
+mdl$aic
+plt = pammtools::gg_tensor(mdl)
+print(plt)
+
+test = readRDS("consulting05-2025-mv/results/TimeVaryingMVdurationCoef/DEFAULT.Rds")
+test$aic
 
 
 
 
+####################################
+# Bayesian Model 
+####################################
+# Load libraries and functions
+library(survival)
+library(ggplot2)
+
+# Bayesian model fitting
+# Goal: Latent variable implementation
+source("consulting05-2025-mv/code/models/function.R")
+
+# Variables
+draw_subsample = FALSE
+n_subsample = 100
+model_filename = "consulting05-2025-mv/code/models/dumps/bayes.Rds"
+
+# Script to fit a piecewise exponential model (PEM) using the pammtools package
+patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
+patient_transitions = create_model_df(
+    patient_long,
+    rename_mapping = list(
+            "study_id" = "id", 
+            "state" = "from",
+            "next_state" = "to"
+        )
+    ) |> 
+    dplyr::mutate(
+        transition = dplyr::if_else(grepl("censored", transition), "cens", transition)
+    )
+
+# Use pammtools to add counterfactual transitions for every id 
+patient_transitions = patient_transitions |>     
+    pammtools::add_counterfactual_transitions(
+        from_col = "from",
+        to_col = "to",
+        transition_col = "transition"
+    )
+# TODO: ISSUE --- pammtools related ---
+# Internally, the package uses numbers for transitions, not the factor levels
+### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
+# Thus, map factors to integers
+states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
+state_id = setNames(seq_along(states), states)
+state_id_inv <- setNames(names(state_id), state_id) 
+### --- TODO: Mit anderen die Zahlen klären
+patient_transitions = patient_transitions |> 
+    tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
+    dplyr::mutate(
+        transition_label = transition,
+        from = state_id[from_lab],
+        to   = state_id[to_lab],
+        transition = paste(from, to, sep = "->")
+    ) 
+
+# TODO: For now, use subsample; remove later
+if (draw_subsample){
+    sample_ids = sample(unique(patient_transitions$id), n_subsample)
+    patient_transitions = patient_transitions |> dplyr::filter(id %in% sample_ids)
+}
+
+ped = pammtools::as_ped(
+    data = patient_transitions,
+    formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration + icu_id,  # + RANDOM EFFECT (FRAILTY)
+    transition = "transition",
+    id = "id",
+    cut = seq(from = 0, to = 60, by = 1)
+) 
+ped$transition = factor(ped$transition, levels = unique(ped$transition))
+
+# Fit Bayesian model
+# install.packages("brms")
+# For now, keep the model super simple and use subset of data 
+bam = 
 
 
 
 
+n_iters = 5000
+n_cores = 4
+n_chains = 4
+# See: https://cran.r-project.org/web/packages/brms/refman/brms.html#brm
+mdl = brms::brm(
+        formula = ped_status ~ s(tend, by = transition, bs = "cr") + # bs = "tp" vs. bs = "cr"? Seems to be data set size related. See: Wood - GAMs p. 219
+                                transition +  
+                                # Time varying variables
+                                n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +   # Numerical
+                                # Time constant variables
+                                nutrition_route + year + primary_diagnosis + admission_type + sex +                             # Factor / Categorical
+                                s(apache_score) + s(age) + s(bmi) +                                                                      # Numerical
+                                # Random ICU Effect (frailty)
+                                s(icu_id, bs = "re"),  
+        # discrete = TRUE, # ADDED: Not in fitted model
+        family = brms::bernoulli(link = "logit"),
+        chains = n_chains,
+        iter = getOption("brms.iter", n_iters),
+        cores = getOption("brms.cores", n_cores),
+        # control = list(adapt_delta = 0.9), # TODO: Check again what this does
+        data = ped
+)
+saveRDS(mdl, file = model_filename)
+mdl = readRDS(file = model_filename)
 
+# Reduce transitions to only contain transitions into new state
+observed_transitions = unique(ped$transition)
+transition_str_len = unique(nchar(as.character(observed_transitions)))
+transitions_to_new_state = observed_transitions[!substr(observed_transitions, 1, 1) == substr(observed_transitions, transition_str_len, transition_str_len)]
+ref_year = 2013
+ref_diagnosis = "sepsis"
+ref_icu_id = 110
+ndf = pammtools::make_newdata(
+        ped, 
+        tend = unique(ped$tend), 
+        transition = transitions_to_new_state,
+        nutrition_route = unique(ped$nutrition_route),
+        n_days_low_protein_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+        n_days_low_calories_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T), 
+        n_days_propofol_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+        year = ref_year,
+        icu_id = ref_icu_id, 
+        apache_score = mean(apache_score, na.rm = T),
+        primary_diagnosis = ref_diagnosis,
+        admission_type = unique(ped$admission_type),
+        bmi = mean(ped$bmi),
+        completed_mv_duration = mean(completed_mv_duration), 
+        age = mean(ped$age),
+        sex = unique(ped$sex) 
+    ) 
+
+ndf$pred = exp(
+    colMeans(brms::posterior_linpred(mdl, newdata = ndf, ndraws = 10))
+)
+
+ndf |> 
+    ggplot(aes(x = tend, y = pred, color = admission_type, linetype = nutrition_route)) + 
+    geom_line() + 
+    facet_grid(sex~transition)
+
+
+
+
+#########################################
+############## GAMSEL ###################
+#########################################
+# https://cran.r-project.org/web/packages/gamsel/gamsel.pdf
+# https://cran.r-project.org/web/packages/gamsel/gamsel.pdf
+
+# gamsel::gamsel() Example:
+# data = readRDS(system.file("extdata/gamsel_example.RDS", package = "gamsel"))
+# attach(data)
+# bases = gamsel::pseudo.bases(X,degree=10,df=6)
+
+# gamsel.out=gamsel::gamsel(X,y,bases=bases)
 
 
 
