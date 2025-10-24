@@ -169,7 +169,7 @@ create_per_transition_single_state_task = function(task_multi_state, .transition
     )
 }
 
-create_ped_data = function(patient_long){
+create_ped_data = function(patient_long, absorbing_states = c("death", "discharge")){
     # TODO: Move all patient_transitions into create_model_df
         # Then, call this function from ped to ease debugging
     patient_transitions = create_model_df(
@@ -191,15 +191,18 @@ create_ped_data = function(patient_long){
             from_col = "from",
             to_col = "to",
             transition_col = "transition"
-        )
+        ) |> 
+        dplyr::filter(!to == "censored")
 
     # TODO: ISSUE --- pammtools related ---
     # Internally, the package uses numbers for transitions, not the factor levels
     ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
     # Thus, map factors to integers
-    states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
+    # ! Ensure that absorbing states are at the end of this! 
+    states = rev(unique(c(absorbing_states, patient_transitions$from, patient_transitions$to)))
     state_id = setNames(seq_along(states), states)
     state_id_inv <- setNames(names(state_id), state_id) 
+
     patient_transitions = patient_transitions |> 
         tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
         dplyr::mutate(
