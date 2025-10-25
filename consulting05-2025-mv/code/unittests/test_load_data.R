@@ -1,0 +1,728 @@
+source("consulting05-2025-mv/code/load_data_config.R")
+source("consulting05-2025-mv/code/load_data_functions.R")
+
+patient = haven::read_sas(paste0(sas_data_path, "patientinfo.sas7bdat"), encoding = sas_encoding) |> 
+    # Fix colnames
+    rename_cols(rename_list = patient_rename_list) 
+excluded_cols_for_orig_prefix = c(excluded_cols_for_orig_prefix, patient |> dplyr::select(contains("date")) |> names())
+patient = patient |> 
+    # Set all inital colnames to orig_* naming convention. 
+    # We create all relevant variables by ourselves, but these work as backup
+    add_orig_prefix(excluded_cols = excluded_cols_for_orig_prefix) |> 
+    # Fix data encoding
+    encode_cols(encoding_triplets = patient_encoding_triplets) 
+
+
+
+
+# Define test-cases
+test_add_censored_columns_no_mv_discontinued_imputation = function(patient, censor_horizon = 60){
+    # Do not allow any logic to impute dates
+    wolfgang_imputation = FALSE
+
+    # Create a base row from which I can derive the necessary cases I would like to test 
+    base_row = patient |> 
+        dplyr::select(!contains("orig_")) |> 
+        remove_timp_stamps_from_date_cols() |> 
+        # Reduce whole df to a study ID which contains complete dates
+        dplyr::filter(study_id == "2007_10001") |> 
+        dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+        dplyr::mutate(
+            icu_admission_date = hospital_admission_date,
+            mv_start_date = icu_admission_date
+        ) |> 
+        dplyr::mutate(
+            true_censored = FALSE,
+            true_censored_type1 = FALSE,
+            true_censored_type3 = FALSE,
+            true_end_of_obs_date = NA,
+            true_end_of_obs_event = NA,
+            true_end_of_icu_date = NA,
+            true_end_of_icu_date = NA,
+            true_instant_discharge = FALSE
+        )
+    
+    patient = dplyr::bind_rows(
+        list(
+            ###
+            ### --- Censored cases: 
+            ###
+            ### -- Type1 
+            ### - 60+ days in hospital 
+            # row_index: 1
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> censored
+            base_row |> dplyr::mutate(
+                true_censored = TRUE, true_censored_type1 = TRUE, 
+                true_end_of_obs_date = icu_admission_date + censor_horizon - 1,
+                true_end_of_obs_event = "censored_type1",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "icu_discharge",
+                hospital_discharge_date = NA),
+            ### - 60+ days on ICU
+            # row_index: 2
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> censored
+            base_row |> dplyr::mutate(
+                true_censored = TRUE, true_censored_type1 = TRUE,  
+                true_end_of_obs_date = icu_admission_date + censor_horizon - 1,
+                true_end_of_obs_event = "censored_type1",
+                true_end_of_icu_date = icu_admission_date + censor_horizon - 1,
+                true_end_of_icu_event = "censored_type1",
+                icu_discharge_date = NA, hospital_discharge_date = NA),
+            # row_index: 3
+            # hosp_admission == icu_admission == mv_start_date -> censored
+            base_row |> dplyr::mutate(
+                true_censored = TRUE, true_censored_type1 = TRUE, 
+                true_end_of_obs_date = icu_admission_date + censor_horizon - 1,
+                true_end_of_obs_event = "censored_type1",
+                true_end_of_icu_date = icu_admission_date + censor_horizon - 1,
+                true_end_of_icu_event = "censored_type1",
+                mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA),
+            ###
+            ### -- Type3 
+            # For each of the following cases, Wolfgang suggested a solution. However, I think that - statistically - some of these are not really clean
+            # Thus, the following depends on if I allow for Wolfgang's solutions or not. 
+            # If Wolfgang's solutions are not applied, all following cases should be censored of type3
+            ### - icu_discharge with mv:yes...
+            # Wolfgang suggested to impute the mv_discontinued_date
+            # Because we do not have valid data after a certain time point, I would prefer to censor these cases at that time point
+            # Thus, make correct case dependent on if I would like Wolfgang's imputation to apply or not
+            # row_index: 4
+            # ... with hospital discharge within the 60 days 
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA,
+                true_censored = TRUE, true_censored_type3 = TRUE, 
+                true_end_of_obs_date = icu_discharge_date,
+                true_end_of_obs_event = "censored_type3",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "censored_type3"
+                ),
+            # row_index: 5
+            # ... with death within the 60 days 
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> death_date  
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_censored = TRUE, true_censored_type3 = TRUE, 
+                true_end_of_obs_date = icu_discharge_date,
+                true_end_of_obs_event = "censored_type3",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "censored_type3"
+                ),
+            # row_index: 6
+            # ... with no event in 60 days (i.e. would be censored type1, but is type3 bc mv:yes -> icu_discharge)
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> 60+ days  
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA,
+                true_censored = TRUE, true_censored_type3 = TRUE, 
+                true_end_of_obs_date = icu_discharge_date,
+                true_end_of_obs_event = "censored_type3",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "censored_type3",
+                ),
+            # row_index: 7
+            ### - icu_discharge_date == hospital_discharge_date...
+            # ... with mv:yes -> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, icu_discharge_date = hospital_discharge_date,
+                true_censored = TRUE, true_censored_type3 = TRUE, 
+                true_end_of_obs_date = icu_discharge_date,
+                true_end_of_obs_event = "censored_type3",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "censored_type3",
+                true_instant_discharge = TRUE
+                ),
+            # row_index: 8
+            # ... with mv:yes -> mv:no -> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                # Wolfgang suggested considering these as discharged alive. 
+                # Statitically, I would say these are censored. Thus, make correct case dependent on if I would like Wolfgang's logic to apply or not
+                mv_discontinued_date = NA, icu_discharge_date = hospital_discharge_date,
+                true_censored = TRUE, true_censored_type3 = TRUE, 
+                true_end_of_obs_date = icu_discharge_date,
+                true_end_of_obs_event = "censored_type3",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "censored_type3",
+                true_instant_discharge = TRUE
+                ),
+            ###
+            ###
+            ### --- Uncensored cases: 
+            # row_index: 9
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                true_end_of_obs_date = hospital_discharge_date,
+                true_end_of_obs_event = "hospital_discharge",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "icu_discharge"),
+            # row_index: 10
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> death 
+            base_row |> dplyr::mutate(
+                death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_end_of_obs_date = death_date,
+                true_end_of_obs_event = "death",
+                true_end_of_icu_date = icu_discharge_date,
+                true_end_of_icu_event = "icu_discharge"),
+            # row_index: 11
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> death
+            base_row |> dplyr::mutate(
+                death_date = icu_discharge_date, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_end_of_obs_date = death_date,
+                true_end_of_obs_event = "death",
+                true_end_of_icu_date = death_date,
+                true_end_of_icu_event = "death"),
+            # row_index: 12
+            # hosp_admission == icu_admission == mv_start_date -> death
+            base_row |> dplyr::mutate(
+                death_date = mv_discontinued_date, mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_end_of_obs_date = death_date,
+                true_end_of_obs_event = "death",
+                true_end_of_icu_date = death_date,
+                true_end_of_icu_event = "death")
+        )     
+    )|> 
+    dplyr::mutate(
+        study_id = as.factor(dplyr::row_number()),
+        .before = 1
+    )
+
+   patient = add_censored_columns(patient, censor_horizon, wolfgang_imputation = wolfgang_imputation) 
+
+   testthat::test_that(
+    "CENSORED works properly",
+    {testthat::expect_true(all(patient$censored == patient$true_censored))}
+   )
+
+   testthat::test_that(
+    "CENSORED_TYPE1 works properly",
+    {testthat::expect_true(all(patient$censored_type1 == patient$true_censored_type1))}
+   )
+
+   testthat::test_that(
+    "CENSORED_TYPE3 works properly",
+    {testthat::expect_true(all(patient$censored_type3 == patient$true_censored_type3))}
+   )
+
+   testthat::test_that(
+    "END_OF_OBS_EVENT works properly",
+    {testthat::expect_true(all(patient$end_of_obs_event == patient$true_end_of_obs_event))}
+   )
+
+   testthat::test_that(
+    "END_OF_OBS_DATE works properly",
+    {testthat::expect_true(all(patient$end_of_obs_date == patient$true_end_of_obs_date))}
+   )
+
+   testthat::test_that(
+    "END_OF_ICU_EVENT works properly",
+    {testthat::expect_true(all(patient$end_of_icu_event == patient$true_end_of_icu_event))}
+   )
+
+   testthat::test_that(
+    "END_OF_ICU_DATE works properly",
+    {testthat::expect_true(all(patient$end_of_icu_date == patient$true_end_of_icu_date))}
+   )
+
+   testthat::test_that(
+    "INSTANT_DISCHARGE works properly",
+    {testthat::expect_true(all(patient$instant_discharge == patient$true_instant_discharge))}
+   )
+}
+
+test_impute_mv_discontinued_dates = function(patient){
+    # Use type3 censoring flag to apply Wolfgang's idea of mv_discontinued imputation
+}
+
+test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
+    base_row = patient |> 
+        dplyr::select(!contains("orig_")) |> 
+        remove_timp_stamps_from_date_cols() |> 
+        # Reduce whole df to a study ID which contains complete dates
+        dplyr::filter(study_id == "2007_10001") |> 
+        dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+        dplyr::mutate(
+            icu_admission_date = hospital_admission_date,
+            mv_start_date = icu_admission_date
+        ) |> 
+        dplyr::mutate(
+            true_hospital_days = NA,
+            true_icu_days = NA
+        )
+
+    patient = dplyr::bind_rows(
+        list(
+            ###
+            ### --- Censored cases: 
+            ###
+            ### -- Type1 
+            ### - 60+ days in hospital 
+            # row_index: 1
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> censored
+            base_row |> dplyr::mutate(
+                hospital_discharge_date = NA,
+                true_hospital_days = censor_horizon, 
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")) + 1
+            ),
+            ### - 60+ days on ICU
+            # row_index: 2
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> censored
+            base_row |> dplyr::mutate(
+                icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_hospital_days = censor_horizon, 
+                true_icu_days = censor_horizon
+            ),
+            # row_index: 3
+            # hosp_admission == icu_admission == mv_start_date -> censored
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_hospital_days = censor_horizon, 
+                true_icu_days = censor_horizon
+            ),
+            ###
+            ### -- Type3 
+            # For each of the following cases, Wolfgang suggested a solution. However, I think that - statistically - some of these are not really clean
+            # Thus, the following depends on if I allow for Wolfgang's solutions or not. 
+            # If Wolfgang's solutions are not applied, all following cases should be censored of type3
+            ### - icu_discharge with mv:yes...
+            # Wolfgang suggested to impute the mv_discontinued_date
+            # Because we do not have valid data after a certain time point, I would prefer to censor these cases at that time point
+            # Thus, make correct case dependent on if I would like Wolfgang's imputation to apply or not
+            # row_index: 4
+            # ... with hospital discharge within the 60 days 
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA,
+                true_hospital_days = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")) + 1
+            ),
+            # row_index: 5
+            # ... with death within the 60 days 
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> death_date  
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_hospital_days = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date, units = "days")) + 1
+            ),
+            # row_index: 6
+            # ... with no event in 60 days (i.e. would be censored type1, but is type3 bc mv:yes -> icu_discharge)
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> 60+ days  
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA,
+                true_hospital_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1
+            ),
+            # row_index: 7
+            ### - icu_discharge_date == hospital_discharge_date...
+            # ... with mv:yes -> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, icu_discharge_date = hospital_discharge_date,
+                true_hospital_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1
+            ),
+            # row_index: 8
+            # ... with mv:yes -> mv:no -> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                # Wolfgang suggested considering these as discharged alive. 
+                # Statitically, I would say these are censored. Thus, make correct case dependent on if I would like Wolfgang's logic to apply or not
+                mv_discontinued_date = NA, icu_discharge_date = hospital_discharge_date,
+                true_hospital_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1
+            ),
+            ###
+            ###
+            ### --- Uncensored cases: 
+            # row_index: 9
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                true_hospital_days = as.numeric(difftime(hospital_discharge_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1
+            ),
+            # row_index: 10
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> death 
+            base_row |> dplyr::mutate(
+                death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_hospital_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1
+            ),
+            # row_index: 11
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> death
+            base_row |> dplyr::mutate(
+                death_date = icu_discharge_date, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_hospital_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1
+            ),
+            # row_index: 12
+            # hosp_admission == icu_admission == mv_start_date -> death
+            base_row |> dplyr::mutate(
+                death_date = mv_discontinued_date, mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_hospital_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1,
+                true_icu_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1
+            )
+        )     
+    )|> 
+    dplyr::mutate(
+        study_id = as.factor(dplyr::row_number()),
+        .before = 1
+    )
+
+   patient = patient |> 
+    add_censored_columns(censor_horizon, wolfgang_imputation = wolfgang_imputation) |> 
+    impute_mv_discontinued_dates(impute = wolfgang_imputation) |> 
+    add_days()
+
+   testthat::test_that(
+    "HOSPITAL_DAYS works properly",
+    {testthat::expect_true(all(patient$hospital_days == patient$true_hospital_days))}
+   )
+
+   testthat::test_that(
+    "ICU_DAYS works properly",
+    {testthat::expect_true(all(patient$icu_days == patient$true_icu_days))}
+   )
+}
+
+test_add_booleans = function(patient, wolfgang_imputation, censor_horizon = 60){
+    base_row = patient |> 
+        dplyr::select(!contains("orig_")) |> 
+        remove_timp_stamps_from_date_cols() |> 
+        # Reduce whole df to a study ID which contains complete dates
+        dplyr::filter(study_id == "2007_10001") |> 
+        dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+        dplyr::mutate(
+            icu_admission_date = hospital_admission_date,
+            mv_start_date = icu_admission_date
+        ) |> 
+        dplyr::mutate(
+            true_has_died = FALSE,
+            true_has_died_in_icu = FALSE,
+            true_has_mv = FALSE,
+            true_has_mv_before_icu = FALSE,
+            true_mv_start_date = NA,
+            true_mv_duration = 0
+        )
+
+    patient = dplyr::bind_rows(
+        list(
+            ###
+            ### --- Censored cases: 
+            ###
+            ### -- Type1 
+            ### - 60+ days in hospital 
+            # row_index: 1
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> censored
+            base_row |> dplyr::mutate(
+                hospital_discharge_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, mv_start_date,  units = "days")) + 1
+            ),
+            ### - 60 + days in hospital, but had MV before icu_admission
+            # row_index: 2
+            # hosp_admission -> mv_start_date -> icu_admission -> mv_discontinued_date -> icu_discharge_date -> censored
+            base_row |> dplyr::mutate(
+                hospital_admission_date = hospital_admission_date - 2, mv_start_date = mv_start_date - 1, hospital_discharge_date = NA, 
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = TRUE,
+                true_mv_start_date = icu_admission_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, icu_admission_date,  units = "days")) + 1
+            ),
+            ### - 60 + days in hospital, but had MV before icu_admission
+            # row_index: 3
+            # mv_start_date == NA; hosp_admission == icu_admission -> mv_discontinued_date -> icu_discharge_date -> censored
+            base_row |> dplyr::mutate(
+                mv_start_date = NA, hospital_discharge_date = NA, 
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = TRUE,
+                true_mv_start_date = icu_admission_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, icu_admission_date,  units = "days")) + 1
+            ),
+            ### - 60+ days in hospital, but never received MV
+            # row_index: 4
+            # hosp_admission == icu_admission -> icu_discharge_date -> censored
+            base_row |> dplyr::mutate(
+                mv_start_date = NA, mv_discontinued_date = NA, hospital_discharge_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = FALSE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = NA,
+                true_mv_duration = 0
+            ),
+            ### - 60+ days on ICU
+            # row_index: 5
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> censored
+            base_row |> dplyr::mutate(
+                icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, mv_start_date,  units = "days")) + 1
+            ),
+            ### - 60+ days on ICU, but MV before entering icu
+            # row_index: 6
+            # hosp_admission -> mv_start_date ->  icu_admission -> mv_discontinued_date -> censored
+            base_row |> dplyr::mutate(
+                hospital_admission_date = hospital_admission_date - 2, mv_start_date = mv_start_date - 1, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = TRUE,
+                true_mv_start_date = icu_admission_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 7
+            # hosp_admission == icu_admission == mv_start_date -> censored
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(icu_admission_date + censor_horizon - 1, true_mv_start_date,  units = "days")) + 1
+            ),
+            ### - 60+ days on ICU, but never received MV
+            # row_index: 8
+            # hosp_admission == icu_admission -> censored
+            base_row |> dplyr::mutate(
+                mv_start_date = NA, mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = FALSE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = NA,
+                true_mv_duration = 0
+            ),
+            ###
+            ### -- Type3 
+            ### - icu_discharge with mv:yes...
+            # row_index: 9
+            # ... with hospital discharge within the 60 days 
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA,
+                true_has_died = FALSE,
+                true_has_died_in_icu = FALSE,
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(icu_discharge_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 10
+            # ... with death within the 60 days 
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> death_date  
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_has_died = FALSE, # Bc censored of type3 before
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(icu_discharge_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 11
+            # ... with no event in 60 days (i.e. would be censored type1, but is type3 bc mv:yes -> icu_discharge)
+            # hosp_admission == icu_admission == mv_start_date -> icu_discharge_date -> 60+ days  
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA,
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(icu_discharge_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 12 -- mv_start_date before icu with type3 censoring
+            # hosp_admission -> mv_start_date -> icu_admission -> icu_discharge_date -> 60+ days  
+            base_row |> dplyr::mutate(
+                hospital_admission_date = hospital_admission_date - 2, mv_start_date = mv_start_date - 1, mv_discontinued_date = NA,
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = TRUE,
+                true_mv_start_date = icu_admission_date,
+                true_mv_duration = as.numeric(difftime(icu_discharge_date, true_mv_start_date,  units = "days")) + 1
+
+            ),
+            # row_index: 13
+            ### - icu_discharge_date == hospital_discharge_date...
+            # ... with mv:yes -> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_discontinued_date = NA, icu_discharge_date = hospital_discharge_date,
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = icu_admission_date,
+                true_mv_duration = as.numeric(difftime(icu_discharge_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 14
+            # ... with mv:yes -> mv:no -> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                # Wolfgang suggested considering these as discharged alive. 
+                # Statitically, I would say these are censored. Thus, make correct case dependent on if I would like Wolfgang's logic to apply or not
+                icu_discharge_date = hospital_discharge_date,
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 15
+            # ... with patient never having received MV: 
+            # hosp_admission == icu_admission --> icu_discharge_date == hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_start_date = NA, mv_discontinued_date = NA, icu_discharge_date = hospital_discharge_date,
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = FALSE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = NA,
+                true_mv_duration = 0
+            ),
+            ###
+            ###
+            ### --- Uncensored cases: 
+            # row_index: 16
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 17
+            # hosp_admission -> mv_start_date -> icu_admission -> mv_discontinued_date -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                hospital_admission_date = hospital_admission_date - 2, mv_start_date = mv_start_date - 1, 
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = TRUE,
+                true_mv_start_date = icu_admission_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 18 -- Hospital discharge, but no mv
+            # hosp_admission == icu_admission -> icu_discharge_date -> hospital_discharge_date
+            base_row |> dplyr::mutate(
+                mv_start_date = NA, mv_discontinued_date = NA,
+                true_has_died = FALSE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = FALSE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = NA,
+                true_mv_duration = 0
+            ),
+            # row_index: 19
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> icu_discharge_date -> death 
+            base_row |> dplyr::mutate(
+                death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_has_died = TRUE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 20 -- Death, but no mv
+            # hosp_admission == icu_admission -> icu_discharge_date -> death 
+            base_row |> dplyr::mutate(
+                mv_start_date = NA, mv_discontinued_date = NA, death_date = hospital_discharge_date, hospital_discharge_date = NA,
+                true_has_died = TRUE, 
+                true_has_died_in_icu = FALSE, 
+                true_has_mv = FALSE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = NA,
+                true_mv_duration = 0
+            ),
+            # row_index: 21
+            # hosp_admission == icu_admission == mv_start_date -> mv_discontinued_date -> death
+            base_row |> dplyr::mutate(
+                death_date = icu_discharge_date, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_has_died = TRUE, 
+                true_has_died_in_icu = TRUE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(mv_discontinued_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 22
+            # hosp_admission == icu_admission == mv_start_date -> death
+            base_row |> dplyr::mutate(
+                death_date = mv_discontinued_date, mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
+                true_has_died = TRUE, 
+                true_has_died_in_icu = TRUE, 
+                true_has_mv = TRUE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = mv_start_date,
+                true_mv_duration = as.numeric(difftime(death_date, true_mv_start_date,  units = "days")) + 1
+            ),
+            # row_index: 23 -- death on icu, but no mv
+            # hosp_admission == icu_admission -> death
+            base_row |> dplyr::mutate(
+                death_date = mv_discontinued_date, mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA, mv_start_date = NA,
+                true_has_died = TRUE, 
+                true_has_died_in_icu = TRUE, 
+                true_has_mv = FALSE,
+                true_has_mv_before_icu = FALSE,
+                true_mv_start_date = NA,
+                true_mv_duration = 0
+            )
+        )     
+    )|> 
+    dplyr::mutate(
+        study_id = as.factor(dplyr::row_number()),
+        .before = 1
+    )
+
+   patient = add_censored_columns(patient, censor_horizon, wolfgang_imputation = wolfgang_imputation) |> 
+    add_days() |> 
+    impute_mv_discontinued_dates(impute = wolfgang_imputation) |> 
+    add_booleans()
+
+   testthat::test_that(
+    "HAS_DIED works properly",
+    {testthat::expect_true(all(patient$has_died == patient$true_has_died))}
+   )
+
+   testthat::test_that(
+    "HAS_DIED_IN_ICU works properly",
+    {testthat::expect_true(all(patient$has_died_in_icu == patient$true_has_died_in_icu))}
+   )
+
+   testthat::test_that(
+    "HAS_MV works properly",
+    {testthat::expect_true(all(patient$has_mv == patient$true_has_mv))}
+   )
+
+   testthat::test_that(
+    "HAS_MV_BEFORE_ICU works properly",
+    {testthat::expect_true(all(patient$has_mv_before_icu== patient$true_has_mv_before_icu))}
+   )
+
+   testthat::test_that(
+    "MV_START_DATE works properly",
+    {testthat::expect_true(all(DIZtools::equals2(patient$mv_start_date, patient$true_mv_start_date)))}
+   )
+
+   testthat::test_that(
+    "MV_DURATION works properly",
+    {testthat::expect_true(all(patient$mv_duration == patient$true_mv_duration))}
+   )
+}
+
+# Run Tests
+test_add_censored_columns_no_mv_discontinued_imputation(patient)
+test_add_days(patient, wolfgang_imputation = FALSE)
+test_add_booleans(patient, wolfgang_imputation = FALSE)

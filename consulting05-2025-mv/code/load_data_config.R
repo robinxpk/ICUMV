@@ -83,11 +83,6 @@ excluded_cols_for_orig_prefix = c(
     "icu_id", "combined_icu_id", "study_id",  "sistersite", 
     # Variales neccessary for confounder of interests defined in Wolfgang's Worddoc:
         # NOTE: Variable definitions refer to the first 4 days after ICU admission
-    # "TODO", # route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission)
-    # "protein_grams", # number of days with protein intake < 0.8 g/kg day 
-    # "totalcalories", # numer of days with a calorie intake > 70% of target between days 0-4 post admission
-    # "propofol", # number of days with propofol therapy between days 0-4 post admission: ISSUE: No info on WHEN this amount was given
-    # "propofol_units",
     "year", # year of therapy
     "apache_score", # Apache II score at admission
     "primary_diagnosis", # admission diagnosis
@@ -212,11 +207,6 @@ icu_rename_list = list(
     "hosp_beds" = "hospital_beds",
     "countryid" = "country_id"
 )
-
-        ## Append to patient: 
-        # Irgendwo noch Codebook für ICU?
-        # icu_id, hospital_id, country_id
-
 
 icu_encoding_triplets = list(
     list(col = "icu_id", type = "factor", lookup_list = NULL),
