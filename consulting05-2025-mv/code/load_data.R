@@ -51,10 +51,7 @@ load_data = function(
 
     patient = haven::read_sas(paste0(sas_data_path, "patientinfo.sas7bdat"), encoding = sas_encoding) |> 
         # Fix colnames
-        rename_cols(rename_list = patient_rename_list) |> 
-        # TODO: 
-        # Remove later on further down. Now put it here for the code to break if I ever use this thing...
-        dplyr::select(-combined_id)
+        rename_cols(rename_list = patient_rename_list) 
 
     # Need to extend the column names to exclude from the orig_ prefix before proceeding
     excluded_cols_for_orig_prefix = c(excluded_cols_for_orig_prefix, patient |> dplyr::select(contains("date")) |> names())
@@ -247,7 +244,7 @@ load_data = function(
         dplyr::filter(!study_id %in% removed_patient$study_id) 
 
     # Create own new variables
-    # NOTE: ALL durations are (date - date + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
+    # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
     patient = patient |> 
         # Variables regarding times and censorings
         dplyr::mutate(
@@ -271,7 +268,7 @@ load_data = function(
             end_of_obs_event = as.factor(
                 dplyr::case_when(
                     # A patient has either been discharged from the hospital, died or is censored
-                    is.na(death_date) & is.na(hospital_discharge_date) ~ "censored", # If neither is given, subject is censored for sure
+                    is.na(death_date) & is.na(hospital_discharge_date) ~ "censored", # If never transitioned into absorbing state, subject is censored for sure 
                     !is.na(death_date) ~ dplyr::case_when(
                         as.numeric(difftime(death_date, icu_admission_date, units = "days")) + 1  > censor_horizon ~ "censored", # Censored if event after 60 days of icu_admission
                         # death_date - icu_admission_date > censor_horizon ~ "censored", 
@@ -427,16 +424,21 @@ load_data = function(
                 TRUE ~ NA
             )
         ) 
-    # Usually only this subset of variables is relevant:
-    # test = patient |> 
-    #     dplyr::select(
-    #         year, study_id,
-    #         icu_days, hospital_days, mv_duration,
-    #         hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, end_of_icu_date, death_date, hospital_discharge_date, end_of_obs_date,
-    #         end_of_icu_event, end_of_obs_event, icu_censored, censored
-    #     ) 
-    # summary(test)
 
+    # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
+    # This is probably an error in the data. The above logic assigned a censored_type3 flag for those observations:
+    # For understanding, check: 
+        # patient |> dplyr::filter(censored) |> dplyr::summarise(.by = c(end_of_obs_event, censored, censored_type1, censored_type3), n = dplyr::n()) 
+        # patient |> dplyr::filter(censored_type3) |> dplyr::summarise(.by = end_of_icu_event)
+    # Solutions:
+    # 1) Wolfgang suggested to impute a mv_discontinued data which removes the censored state. We choose the day right before the icu_discharge_date to be the mv_discontinued_date to avoid instant transitions
+        # --> Sets the censored flag to FALSE [keep censored_type3 anyway - see 2)]
+    # 2) We keep the censored_type3 flag such that we can do a "sensivity analysis" where we just censor those type3 censored patients
+    # patient = patient |> 
+    #     dplyr::mutate(
+    #         mv_discontinued_date = dplyr::if_else(censored_type3, icu_discharge_date - 1, mv_discontinued_date),
+    #         censored = dplyr::if_else(censored_type3, FALSE, censored)
+    #     ) 
 
     # Filter those who did not spend at least mindays_icu days in icu
     removed_patient = patient |> 
@@ -466,18 +468,6 @@ load_data = function(
             df_base = removed_patient, 
             cause = "excluded", 
             comment = paste0("patient never had mv")
-        )
-
-    # TODO: Come back after talking to Wolfgang:
-    # There are some cases discharged from icu with mv still ongoing who REMAIN in hospital until they die. 
-    # Should not be possible. Filtered for now... 
-        # NOTE: Due to previous logic, these cases are all "censored" since mv -> icu_discharge is not allowed and flagged as censored
-    removed_patient = patient |> 
-        dplyr::filter(censored, end_of_obs_event == "death") |> 
-        add_to_be_removed(
-            df_base = removed_patient, 
-            cause = "excluded - TODO: Discuss with Wolfgang", 
-            comment = "Patient is discharged from icu with ongoing mv and dies later in hospital"
         )
 
     # (SECOND TIME) Remove patients we identified to have a reason for exclusion
@@ -583,6 +573,8 @@ load_data = function(
     patient[patient$study_id %in% entries_with_na$study_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
 
     # Asserts ---
+    # TODO: Add assert case to check everything went fine here    
+    # Check that mv_discontinued_date is 1 day before icu_discharge_date where censored_type3 and no NAs and no censored
 
     # Check that none of the date columns contain an error_date_flag (value that singals something went wrong in the variable assignment)
     has_error_date_flag  = (patient |> dplyr::filter(dplyr::if_any(dplyr::ends_with("_date"), ~.x == error_date_flag)) |> nrow()) != 0
