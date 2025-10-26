@@ -27,6 +27,34 @@ patient_transitions = create_model_df(patient_long)
 # -	icu_id: a random ICU effect 
 ped = create_ped_data(patient_transitions)
 
+# Generate new data for plotting / prediction
+quantiles = c(0.05, 0.25, 0.5, 0.75, 0.95)
+n_days_d1_4 = 1:3
+
+ref_year = "2011"
+ref_primary_diagnosis = unique(ped$primary_diagnosis)[[1]]
+
+ndf = pammtools::make_newdata(
+    ped, 
+    transition = unique(ped$transition),
+    tend = unique(ped$tend), 
+    completed_mv_duration = quantile(ped$completed_mv_duration, prob = quantiles), 
+    n_days_oral_nutrition_d1_4 = n_days_d1_4,
+    n_days_low_protein_intake_d1_4 = n_days_d1_4,
+    n_days_low_calorie_intake_d1_4 = n_days_d1_4, 
+    n_days_propofol_d1_4 = n_days_d1_4,
+    apache_score = mean(ped$apache_score),
+    age = mean(ped$age),
+    bmi = mean(ped$bmi),
+    # Categoricals
+    year = ref_year, 
+    # year = unique(ped$year),
+    # primary_diagnosis = unique(ped$primary_diagnosis),
+    primary_diagnosis = ref_primary_diagnosis,
+    admission_type = unique(ped$admission_type), 
+    sex = unique(ped$sex)
+  ) 
+
 
 # Trying to figuring out what strata are necessary
 # The following functions creates the Schoenfeld residuals to check the PH assumption for each variable
@@ -72,44 +100,72 @@ if (refit_baseline) {
 baseline = readRDS(file = baseline_filename)
 summary(baseline)
 
-# Visualization of hazard / trans_probs
-# Generate new data for plotting / prediction
-mdl = baseline
+if (refit_model) {
+    model = mgcv::bam(
+        formula = ped_status ~  transition + 
+                                s(tend, by = transition, bs = "cr") + 
+                                # Time varying variables
+                                completed_mv_duration + 
+                                # s(completed_mv_duration, by = transition) + 
+                                # te(tend, completed_mv_duration, by = transition) + 
+                                # Time constant variables
+                                ## -- Summary of first 4 days info (all numerical - discrete)
+                                n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 +   
+                                ## -- Variables at admission
+                                apache_score + age + bmi +                          # Numerical
+                                # s(apache_score, by = transition) + s(age, by = transition) + s(bmi, by = transition) +                          # Numerical
+                                year + primary_diagnosis + admission_type + sex +   # Factor / Categorical
+                                # Random ICU Effect (frailty)
+                                s(icu_id, bs = "re"),  
+        discrete = TRUE,
+        family = binomial(),
+        # Gompertz: 
+        # family = binomial(link = "cloglog"),
+        data = ped,
+        method = "fREML" 
+    )
+
+    saveRDS(model, file = model_filename)
+}
+model = readRDS(file = model_filename)
+summary(model)
+
+# TODO: Put this into a function
+### Plots
+mdl = model 
+pammtools::gg_smooth(
+  ped, mdl, 
+  terms = c(
+    "completed_mv_duration", 
+    "age", "bmi", "apache_score"
+  )
+)
+
 ci_alpha = 0.025
 
-ref_primary_diagnosis = ped$primary_diagnosis[[1]]
-ref_admission_type = ped$admission_type[[1]]
-ref_sex = "male"
-ref_year = "2011"
-
-ndf = pammtools::make_newdata(
-    ped, 
-    transition = unique(ped$transition),
-    tend = unique(ped$tend), 
-    completed_mv_duration = mean(completed_mv_duration), 
-    n_days_oral_nutrition_d1_4 = quantile(ped$n_days_oral_nutrition_d1_4, prob = 0.5, na.rm = T),
-    n_days_low_protein_intake_d1_4 = quantile(ped$n_days_low_protein_intake_d1_4, prob = 0.5, na.rm = T),
-    n_days_low_calorie_intake_d1_4 = quantile(ped$n_days_low_calorie_intake_d1_4, prob = 0.5, na.rm = T), 
-    n_days_propofol_d1_4 = quantile(ped$n_days_propofol_d1_4, prob = 0.5, na.rm = T),
-    apache_score = mean(apache_score, na.rm = T),
-    age = mean(ped$age),
-    bmi = mean(ped$bmi),
-    # Categoricals
-    # year = unique(ped$year),
-    year = ref_year,
-    # primary_diagnosis = unique(ped$primary_diagnosis),
-    primary_diagnosis = ref_primary_diagnosis,
-    # admission_type = unique(ped$admission_type),
-    admission_type = ref_admission_type, 
-    # sex = unique(ped$sex) 
-    sex = ref_sex
-  ) |> 
-  # Group ndf by all categorical data
+plot_df = ndf |> 
+    # reduce ndf complexity for display and reduce calculation burden 
+    # dplyr::filter(
+      # completed_mv_duration,
+      # n_days_oral_nutrition_d1_4 == 0,
+      # n_days_low_protein_intake_d1_4 == 0,
+      # n_days_low_calorie_intake_d1_4  == 0,
+      # n_days_propofol_d1_4  == 0,
+      # apache_score 
+      # age 
+      # bmi 
+      # year == "2011",
+      # admission_type 
+      # primary_diagnosis == "sepsis", 
+      # sex == "male"
+    # ) |> 
+  # !! Group ndf by all categorical data BEFORE calculating values of interest
   dplyr::group_by(transition, year, primary_diagnosis, admission_type, sex) |> 
   # Add values of interest
-  # pammtools::add_hazard(mdl, ci = TRUE) |> 
+  # TODO: What level of confidence are these ci?
   pammtools::add_cumu_hazard(mdl, ci = TRUE) |> 
-  pammtools::add_trans_prob(mdl, ci = TRUE) |> 
+  # Adding transition probabilities causes some problems. Also, the ci are odd anyway...
+  # pammtools::add_trans_prob(mdl, ci = TRUE) |> 
   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
   pammtools::add_hazard(mdl, ci = TRUE) |> 
   dplyr::ungroup() |> 
@@ -119,16 +175,32 @@ ndf = pammtools::make_newdata(
     by = "transition"
   )
 
-### Plots
+label_info = ped |> 
+  dplyr::summarise(
+    .by = c(transition_label, transition), 
+    n = dplyr::n(), 
+    events = sum(ped_status), 
+    ratio = events / n, 
+    edf_ratio = NA
+  )  |> 
+  # Arrange by transition laben bc then order is as facet_grid applies it
+  dplyr::arrange(transition_label)
+
+# https://ggplot2.tidyverse.org/reference/labellers.html
+global_labeller = labeller(
+  transition_label = ~ paste0(.x, "[", round(label_info$ratio, 3),"]")
+)
+
 # Hazard
-ndf |> 
-    ggplot(aes(x = tend)) + 
+plot_df |> 
+    ggplot(aes(x = tend, color = as.factor(completed_mv_duration))) + 
     geom_line(aes(y = hazard)) + 
     geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
-    facet_wrap(~transition_label, ncol = 3) 
+    # facet_grid(sex~transition_label, labeller = labeller(transition_label= ~paste0(.x, " [", round(n_events$ratio, 2) ,"]")))
+    facet_grid(admission_type~transition_label, labeller = global_labeller)
   
 # Cumu Hazard
-ndf |> 
+plot_df |> 
   ggplot(aes(x = tend)) + 
   geom_line(aes(y = cumu_hazard)) + 
   geom_ribbon(aes(ymax = cumu_upper, ymin = cumu_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
@@ -136,72 +208,20 @@ ndf |>
 
 # Transition Probabilities
 # WHAT is going on??? 
-ndf |> dplyr::filter(trans_upper < trans_prob)  |> dplyr::summarise(.by = c(trans_lower, trans_prob, trans_upper))
+plot_df |> dplyr::filter(trans_upper < trans_prob)  |> dplyr::summarise(.by = c(trans_lower, trans_prob, trans_upper))
 ## ---
-ndf |> 
+plot_df |> 
   ggplot(aes(x = tend)) + 
   geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
   geom_line(aes(y = trans_prob)) +
   facet_wrap(~transition_label, ncol = 3) 
-# ### Manual calculation to compare results
-# # Use upper and lower ci from cumu_hazard bc they look fine 
-# ped |> dplyr::filter(tstart == 0) |> tidyr::separate(transition, into = c("from"), sep = "->.*")  |> dplyr::summarise(.by = from, n = sum(ped_status)) |> dplyr::mutate(p = n / sum(n))
-# initial_distribution = c(0.0844803, 0.6236355, 0.2918842, 0, 0)
-
-# test = ndf |> 
-#   dplyr::group_by(transition, tend) |> 
-#   tidyr::separate(transition, into = c("from","to"), sep = "->", convert = TRUE) |> 
-#   dplyr::select(from, to, cumu_lower, cumu_hazard, cumu_upper)
-
-# m = max(test$from, test$to)
-# times = sort(unique(test$tend))
-# M = array(
-#   0, dim = c(m, m, length(times)), 
-#   dimnames = list(from = seq_len(m), to = seq_len(m), tend = times)
-# )
-# for (t in seq_along(times)){
-#   sl = test |> dplyr::filter(tend == times[t])
-#   M[cbind(sl$from, sl$to, t)] = sl$cumu_hazard
-#   diag(M[,, t]) = 1 - rowSums(M[,,t])
-# }
-
-# new = data.frame() 
-# current = initial_distribution
-# for (t in seq_along(times)){
-#   new = rbind(
-#     new, c(t, current)
-#   )
-#   current = current %*% M[,,1]
-# }
-# names(new) = c("t", 1:5)
-
-# new |> 
-#   ggplot(aes(x = t, y = `5`)) + 
-#   geom_line()
-# # Display of model results? 
-
-### Diagnostics
-# gam.check takes super long! 
-# mgcv::gam.check(mdl)
-# mgcv::qq.gam(mdl)
-
 
 # (S06)
 # pammtools::gg_re(mdl)
-# pammtools::gg_smooth(ped, mdl, "age")
-# pammtools::gg_smooth(ped, mdl, "bmi")
-# pammtools::gg_smooth(ped, mdl, "apache_score")
-
 # Takes quite some time:
 # GGally::ggpairs(patient |> dplyr::select(age, bmi, apache_score))
 
-
-
-# Diagnostics
-
-
-ped |> 
-  dplyr::summarise(.by = c(transition_label, transition), n = dplyr::n(), events = sum(ped_status)) 
-
-
-# Warum ist state != transition
+# TODO: Write Code to fit an array of different models over night. This takes ages... wtf
+    # And create ndf / plot df right away cause that takes ages as well and is pretty damn large, too
+    # Also, save some model diagnostics (schoenfeld?) or IC value somewhere
+      # --> Need to evaluate schoenfeld based on fitted model, too...

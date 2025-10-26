@@ -298,12 +298,12 @@ create_ped_data = function(patient_transitions){
         cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)
     ) 
 
-    ped$transition = factor(ped$transition, levels = unique(ped$transition))
     ped = ped |> 
         dplyr::left_join(
             by = "transition",
             patient_transitions |> dplyr::select(transition, transition_label) |> unique()
         ) 
+    ped$transition = factor(ped$transition, levels = unique(ped$transition))
     
     return(ped)
 }

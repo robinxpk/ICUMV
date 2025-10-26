@@ -243,6 +243,8 @@ load_data = function(
     # FIRST Filter of all patients to reduce computational burden in following data setup
     patient = patient |> 
         dplyr::filter(!study_id %in% removed_patient$study_id) 
+    # Remove year 2010 as possible factor from patient df
+    patient$year = droplevels(patient$year)
 
     # Create own new variables
     # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
