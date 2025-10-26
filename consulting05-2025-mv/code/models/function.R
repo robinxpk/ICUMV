@@ -1,3 +1,202 @@
+augment_data = function(patient_transitions, absorbing_states = c("death", "discharge")){
+    # Use pammtools to add counterfactual transitions for every id 
+    # 
+    patient_transitions = patient_transitions |>     
+        pammtools::add_counterfactual_transitions(
+            from_col = "from",
+            to_col = "to",
+            transition_col = "transition"
+        ) |> 
+        dplyr::filter(!to == "censored")
+
+    # TODO: ISSUE --- pammtools related ---
+    # Internally, the package uses numbers for transitions, not the factor levels
+    ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
+    # Thus, map factors to integers
+    # ! Ensure that absorbing states are at the end of this! 
+    states = rev(unique(c(absorbing_states, patient_transitions$from, patient_transitions$to)))
+    state_id = setNames(seq_along(states), states)
+    state_id_inv <- setNames(names(state_id), state_id) 
+
+    return(
+        patient_transitions |> 
+            tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
+            dplyr::mutate(
+                transition_label = transition,
+                from = state_id[from_lab],
+                to   = state_id[to_lab],
+                transition = paste(from, to, sep = " -> ")
+            ) 
+    )
+}
+
+
+
+create_start_stop_format = function(
+    patient_long, # Patient data in long format i.e. each event time one row
+    state_mapping,
+    day_observation_starts = 4,
+    rename_mapping = list(
+            "study_id" = "id", 
+            "state" = "from",
+            "next_state" = "to"
+    ),
+    debug = FALSE
+){
+    assert_no_events_at_death = function(patient_long){
+        ## Check that no events happen at the same time as death
+            # This is dealt with when loading the data. Else, something went wrong
+        n_events_at_death = patient_long |>
+            dplyr::mutate(time_of_death = dplyr::if_else(event_type == "death", time, NA_real_), .after = time) |> 
+            dplyr::group_by(study_id) |> 
+            # Note: Use mean here because there is only one death time and mean()-function deals well with all NAs in case patient did not die
+            dplyr::mutate(time_of_death = mean(time_of_death, na.rm = TRUE)) |> 
+            dplyr::ungroup() |> 
+            dplyr::filter(time == time_of_death & event_type != "death") |> 
+            nrow() 
+        assertthat::assert_that(n_events_at_death == 0, msg = "ERROR: Some patients seem to have events at the same time as they die. This should not be possible!")
+    }
+
+    assert_no_events_at_censoring = function(patient_long){
+        ## Check that no events happen at the same time as censoring
+            # This is dealt with when loading the data
+        n_events_at_censoring = patient_long |> 
+            dplyr::group_by(study_id) |> 
+            dplyr::mutate(
+                # Set mv_discontinued_time to a value larger than censoring_horizon if mv was never discontinued. This ensures that min() always returns a value
+                censored_time = dplyr::if_else(event_type == "censored", time, NA),
+                censored_time= mean(censored_time, na.rm = TRUE)
+            ) |> 
+            dplyr::filter(
+                time == censored_time & event_type != "censored"
+            ) |> 
+            dplyr::ungroup() |>
+            nrow()
+        assertthat::assert_that(n_events_at_censoring == 0, msg = "ERROR: Some patients seem to have events at the same time as they are censored. This should not be possible!")
+    }
+
+    assert_no_transitions_from_censored = function(patient_transitions){
+        # Check that no transition from censored state to another
+        # For debugging, view: patient_transitions |> dplyr::filter(state == "censored") 
+        transition_from_cens = patient_transitions |> 
+            dplyr::filter(grepl("censored", transition)) |> 
+            dplyr::summarise(.by = transition, n = dplyr::n()) |> 
+            dplyr::mutate(transition_from_cens = grepl("^censored", transition)) |> 
+            dplyr::summarise(error = any(transition_from_cens)) 
+
+        assertthat::assert_that(!transition_from_cens$error, msg = "ERROR: There are transitions from censored state. This should not happen.")
+    }    
+
+    assert_no_instant_transitions = function(patient_transitions){
+        # Check that the data does not contain any instant transitions 
+        # This should not be the case as death date and censored case have already been dealt with
+        n_instant_transitions = patient_transitions |>
+            dplyr::filter(
+                tstart == tstop
+            ) |> 
+            nrow()
+
+        assertthat::assert_that(n_instant_transitions == 0, msg = "ERROR: There remain instant transitions in the data frame. Please handle them before proceeding.")
+    }
+
+    assert_only_allowed_transitions_observed = function(
+        patient_transitions, 
+        allowed_transitions = c(
+            "mv:no -> mv:yes",
+            "mv:no -> death", 
+            "mv:no -> hospital",
+            "mv:no -> censored",
+            "mv:yes -> mv:no", 
+            "mv:yes -> death", 
+            "mv:yes -> censored", 
+            "hospital -> death",
+            "hospital -> discharge", 
+            "hospital -> censored"
+        )
+    ){
+        observed_transitions = patient_transitions |> dplyr::summarise(.by = transition) |> dplyr::pull(transition)
+         
+        assertthat::assert_that(all(observed_transitions %in%  allowed_transitions), msg = paste0("ERROR: Unallowed transitions observed: ", observed_transitions[observed_transitions %in%  allowed_transitions]))
+    }
+
+    add_start_stop = function(patient_transitions, state_mapping){
+        # ! Here, censored is an acutal state ! 
+        # That means, subject can go e.g. from hospital -> censored
+        # This allows for easier handling
+        # Also, add status variable: 
+        # status = 1 if transition is observed, 0 if censored
+        # NOTE: If a patient is censored, only their last transition is censored, all previous transitions are observed
+        start_stop_df = patient_long |> 
+            dplyr::group_by(study_id) |> 
+            dplyr::mutate(
+                tstart = time, 
+                tstop = dplyr::lead(time),
+                state = get_state(event_type, state_mapping = state_mapping),
+                next_state = dplyr::lead(state),
+                transition = paste0(state, " -> ", next_state),
+                .keep = "unused"
+            ) |> 
+            dplyr::filter(
+                # Using lead() produced two NAs. We can drop this row containing because there is no more transition after 
+                !is.na(tstop), # Removing NAs due to lead()
+                # That is, for each study_id, one observation is dropped:
+                # nrow(patient_long) - patient_long |> dplyr::summarise(.by = study_id) |> nrow() == nrow(patient_transitions)
+            ) |> 
+            dplyr::select(study_id, tstart, tstop, state, next_state, transition, contains("censored"), everything()) |> 
+            dplyr::ungroup() |>
+            dplyr::mutate(transition = as.factor(transition)) |> 
+            dplyr::mutate(
+                status = dplyr::if_else(next_state == "censored", 0, 1)
+            ) 
+
+        return(start_stop_df)
+    }
+
+    re_code_start_time = function(patient_transitions, day_observation_starts){
+        # Subtract day_observation_starts MINUS ONE from tstart and tstop, because time starts at 0 which corresponds to day 1. Thus, e.g. day 4 is time == 3 (= 4 - 1 --> time 3 bzw. day 4 then becomes time 0 bzw. day 1)
+        re_coded_starttimes = patient_transitions |> 
+            dplyr::mutate(
+                tstart = tstart - (day_observation_starts - 1),
+                tstop = tstop - (day_observation_starts - 1) 
+            ) |> 
+            # Consider state at new t = 0 and all following transitions
+            # NOTE: tstop > 0 ensures that the data consists of transitions taking place AFTER the day when the observation starts 
+            dplyr::filter(tstop > 0) |> 
+            # If for any of these transitions tstart < 0 (i.e. started before day4 but ended after day4), set tstart = 0   
+            dplyr::mutate(tstart = dplyr::if_else(tstart < 0, 0, tstart))
+
+        return(re_coded_starttimes)
+    }
+
+    if (debug) browser()
+    # --- 0) Check that data contains expected structure: 
+    assert_no_events_at_death(patient_long)
+    assert_no_events_at_censoring(patient_long)
+    
+    # --- 1) Create start and stop format, state and transition column
+    # ! Here, censored is an acutal state ! 
+    # That means, subject can go e.g. from hospital -> censored
+    patient_transitions = add_start_stop(patient_transitions, state_mapping)
+
+    # --- 2) Re-code time to not start at day 1 bzw. time 0
+    # i.e. subtract day_observation_starts MINUS ONE from tstart and tstop, because time starts at 0 which corresponds to day 1. Thus, e.g. day 4 is time == 3 (= 4 - 1 --> time 3 bzw. day 4 then becomes time 0 bzw. day 1)
+    # NOTE: Decreases number of observations as events before the day_observation_starts are dropped
+    patient_transitions = re_code_start_time(patient_transitions, day_observation_starts)
+
+    assert_no_instant_transitions(patient_transitions)
+    assert_no_transitions_from_censored(patient_transitions)
+    assert_only_allowed_transitions_observed(patient_transitions)
+
+    # Finally: Return df with renamed columns. Rename at last to ensure that all previous steps work with the original column names
+    if (length(rename_mapping)) {
+        patient_transitions = patient_transitions |> 
+            dplyr::rename_with(.fn = ~ rename_mapping |> unlist() |> unname(), .cols = names(rename_mapping))
+    }
+
+    return(patient_transitions)
+}
+
+
 create_model_df =  function(
     patient_long,
     # Mapping from event_type to state names
@@ -20,131 +219,20 @@ create_model_df =  function(
     ),
     # Specify some columns to be renamed. Rest remains the same
     # Format: list("old_name" = "new_name", ...)
-    rename_mapping = list(),
+    rename_mapping = list(
+            "study_id" = "id", 
+            "state" = "from",
+            "next_state" = "to"
+    ),
+    absorbing_states = c("death", "discharge"),
     day_observation_starts = 4
 ){
     "
         Based on the patient_long data frame (i.e. patient in long format), create a df containing the transitions
     "
-    # --- 0) Deal with events at death time 
-    # If there are different states taking place at same time as death, remove all other states but death
-    patient_transitions = patient_long |>
-        dplyr::mutate(time_of_death = dplyr::if_else(event_type == "death", time, NA_real_), .after = time) |> 
-        dplyr::group_by(study_id) |> 
-        # Note: Use mean here because there is only one death time and mean()-function deals well with all NAs in case patient did not die
-        dplyr::mutate(time_of_death = mean(time_of_death, na.rm = TRUE)) |> 
-        dplyr::ungroup() |> 
-        dplyr::filter(is.na(time_of_death) | !(time == time_of_death & event_type != "death")) |> 
-        dplyr::select(-time_of_death)
-    
-    # --- 1) Deal with events at censoring time
-    # Some patients have transitions at the same date they are censored. 
-    # For these patients, we remove the transition at the censoring date 
-    # Relevant cases:
-        #       transition      censored censored_type1 censored_type3 instant_discharge     n
-            #   <fct>           <lgl>    <lgl>          <lgl>          <lgl>             <int>
-            # 1 mv:no -> censo… TRUE     TRUE           FALSE          FALSE                14
-            # 2 hospital -> ce… TRUE     TRUE           FALSE          FALSE                 7
-    # Remove events that take place at the same time as censoring
-    patient_transitions = patient_transitions |> 
-        dplyr::group_by(study_id) |> 
-        dplyr::mutate(
-            # Set mv_discontinued_time to a value larger than censoring_horizon if mv was never discontinued. This ensures that min() always returns a value
-            censored_time = dplyr::if_else(event_type == "censored", time, NA),
-            censored_time= mean(censored_time, na.rm = TRUE)
-        ) |> 
-        dplyr::filter(
-            time != censored_time | is.na(censored_time) | event_type == "censored"
-        ) |> 
-        dplyr::ungroup() |>
-        dplyr::select(-censored_time)
-    
-    # --- 2) Apply state mapping ---
-    patient_transitions = patient_transitions |> 
-        dplyr::group_by(study_id) |> 
-        dplyr::mutate(
-            tstart = time, 
-            tstop = dplyr::lead(time),
-            state = get_state(event_type, state_mapping = state_mapping),
-            next_state = dplyr::lead(state),
-            transition = paste0(state, " -> ", next_state),
-            .keep = "unused"
-        ) |> 
-        dplyr::filter(
-            # Using lead() produced two NAs. We can drop this row containing because there is no more transition after 
-            !is.na(tstop), # Removing NAs due to lead()
-        ) |> 
-        dplyr::select(study_id, tstart, tstop, state, next_state, transition, contains("censored"), everything()) |> 
-        dplyr::ungroup() |>
-        dplyr::mutate(transition = as.factor(transition)) 
-
-    # --- 3) Re-code time to start at day4 
-    # i.e. subtract 3 from tstart and tstop to let observation time start after day 4
-    # NOTE: time starts at 0 which corresponds to day 1. Thus, day 4 is time == 3
-    patient_transitions = patient_transitions |> 
-        dplyr::mutate(
-            tstart = tstart - (day_observation_starts - 1),
-            tstop = tstop - (day_observation_starts - 1) 
-        ) |> 
-        # Consider state at new t = 0 and all following transitions
-        # NOTE: tstop > 0 ensures that the data consists of transitions taking place AFTER the day when the observation starts 
-        dplyr::filter(tstop > 0) |> 
-        # If for any of these transitions tstart < 0 (i.e. started before day4 but ended after day4), set tstart = 0   
-        dplyr::mutate(tstart = dplyr::if_else(tstart < 0, 0, tstart))
-
-
-    # --- 4) Deal with instant transitions ---
-        # Relevant case:
-            # hospital -> discharge
-                # These only appear for patients that have mv:no and are then discharged from icu and hospital at the same time
-                # For now, we filter these patients. Use instant_discharge variable to ensure the are actually the cases we expect them to be 
-        # Help: If instant transitions are of interest, stop after ungroup statement and run the following code:
-            # patient_transitions |> dplyr::filter(tstart == tstop) |> dplyr::summarise(.by = c(transition, censored, censored_type1, censored_type3, instant_discharge), n = dplyr::n())
-            # patient_transitions |> dplyr::filter(tstart == tstop, transition == "hospital -> discharge") |> View()
-        # 2.2.b) hospital -> discharge
-        # Filter these patients
-    instant_transitions = patient_transitions |>
-        dplyr::filter(
-            transition == "hospital -> discharge" & instant_discharge == TRUE
-        ) |> 
-        dplyr::summarise(.by = study_id)
-    patient_transitions = patient_transitions |> dplyr::filter(!study_id %in% instant_transitions$study_id)
-
-    # --- 3) Add status variable 
-    # status = 1 if transition is observed, 0 if censored
-    # NOTE: If a patient is censored, only their last transition is censored, all previous transitions are observed
-    patient_transitions = patient_transitions |> 
-        dplyr::mutate(
-            status = dplyr::if_else(next_state == "censored", 0, 1)
-        ) 
-
-    # Check that there are no instant transitions left
-    has_instant_transitions = patient_transitions |> dplyr::filter(tstart == tstop) |> nrow() != 0
-    assertthat::assert_that(!has_instant_transitions, msg = "There remain instant transitions in the data frame. Please handle them before proceeding.")
-
-    # Check that no transition from censored state to another
-    # Check: patient_transitions |> dplyr::filter(state == "censored") 
-    transition_from_cens = patient_transitions |> 
-        dplyr::filter(grepl("censored", transition)) |> 
-        dplyr::summarise(.by = transition, n = dplyr::n()) |> 
-        dplyr::mutate(transition_from_cens = grepl("^censored", transition)) |> 
-        dplyr::summarise(error = any(transition_from_cens)) 
-    assertthat::assert_that(!transition_from_cens$error, msg = "There are transitions from censored state. This should not happen.")
-
-
-    # --- 5) Rename columns ---
-    # NOTE: As last step to ensure that all previous steps work with the original column names
-    patient_transitions = patient_transitions |> 
-        dplyr::rename_with(.fn = ~ rename_mapping |> unlist() |> unname(), .cols = names(rename_mapping))
-
-    # TODO: Remove this and deal with it after asking Wolfgang how to handle these cases
-    error_ids = patient_transitions |> dplyr::filter(transition == "mv:yes -> hospital") |> dplyr::summarise(.by = id)
-    patient_transitions = patient_transitions |> dplyr::filter(!id %in% error_ids$id)
-    message(paste0("TODO: Remove the filter where mv:yes -> hospital is removed. Removed "), error_ids |> nrow(), " patients.")
-
-    message(paste0("Removed ", nrow(instant_transitions), " patients with instant transitions."))
-
-    return(patient_transitions)
+    patient_transitions = patient_long |> create_start_stop_format(state_mapping)
+    augmented_data = augment_data(patient_transitions)
+    return(augmented_data)
 }
 
 get_state = function(
@@ -170,49 +258,7 @@ create_per_transition_single_state_task = function(task_multi_state, .transition
     )
 }
 
-create_ped_data = function(patient_long, absorbing_states = c("death", "discharge")){
-    # TODO: Move all patient_transitions into create_model_df
-        # Then, call this function from ped to ease debugging
-    patient_transitions = create_model_df(
-        patient_long,
-        rename_mapping = list(
-                "study_id" = "id", 
-                "state" = "from",
-                "next_state" = "to"
-            )
-        ) |> 
-        dplyr::mutate(
-            transition = dplyr::if_else(grepl("censored", transition), "cens", transition)
-        )
-    
-
-    # Use pammtools to add counterfactual transitions for every id 
-    patient_transitions = patient_transitions |>     
-        pammtools::add_counterfactual_transitions(
-            from_col = "from",
-            to_col = "to",
-            transition_col = "transition"
-        ) |> 
-        dplyr::filter(!to == "censored")
-
-    # TODO: ISSUE --- pammtools related ---
-    # Internally, the package uses numbers for transitions, not the factor levels
-    ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
-    # Thus, map factors to integers
-    # ! Ensure that absorbing states are at the end of this! 
-    states = rev(unique(c(absorbing_states, patient_transitions$from, patient_transitions$to)))
-    state_id = setNames(seq_along(states), states)
-    state_id_inv <- setNames(names(state_id), state_id) 
-
-    patient_transitions = patient_transitions |> 
-        tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
-        dplyr::mutate(
-            transition_label = transition,
-            from = state_id[from_lab],
-            to   = state_id[to_lab],
-            transition = paste(from, to, sep = "->")
-        ) 
-
+create_ped_data = function(patient_transitions, ped_formula){
     ped = pammtools::as_ped(
         data = patient_transitions,
         ### Confounder Model: 
@@ -231,6 +277,7 @@ create_ped_data = function(patient_long, absorbing_states = c("death", "discharg
         formula = Surv(tstart, tstop, status) ~ n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + 
                                                 year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
                                                 completed_mv_duration + country_id,  
+        # formula = Surv(tstart, tstop, status) ~  ped_formula,
         transition = "transition",
         id = "id",
         cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)

@@ -4,14 +4,32 @@ library(ggplot2)
 source("consulting05-2025-mv/code/models/function.R")
 
 # Variables
-refit_baseline = TRUE
+refit_baseline = FALSE
 baseline_filename = "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
 refit_model = TRUE 
 model_filename = "consulting05-2025-mv/code/models/dumps/discrete_time_model.Rds"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds") 
-ped = create_ped_data(patient_long)
+patient_transitions = create_model_df(patient_long) 
+### Confounder Model: 
+# -	n_days_oral_nutrition_d1_4: number of days with oral or parenteral nutrition between days 0-4 post admission
+# -	n_days_low_protein_intake_d1_4: number of days with protein intake < 0.8 g/kg day 
+# -	n_days_low_calorie_intake_d1_4: numer of days with a calorie intake > 70% of target between days 0-4 post admission
+# -	n_days_propofol_d1_4: number of days with propofol therapy between days 0-4 post admission
+# -	year: year of therapy
+# -	apache_score: Apache II score at admission
+# -	primary_diagnosis: admission diagnosis
+# -	admission_type: admission category (surgical elective/emergency, medical)
+# -	age: age
+# -	sex: sex
+# -	bmi: BMI 
+# -	icu_id: a random ICU effect 
+ped_formula = n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + 
+              year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
+              completed_mv_duration + country_id
+ped = create_ped_data(patient_transitions, ped_formula)
+
 
 # Trying to figuring out what strata are necessary
 # The following functions creates the Schoenfeld residuals to check the PH assumption for each variable
@@ -178,4 +196,11 @@ pammtools::gg_smooth(ped, mdl, "apache_score")
 # Takes quite some time:
 # GGally::ggpairs(patient |> dplyr::select(age, bmi, apache_score))
 
-# TODO: compare model results like S06 towards the end? 
+
+
+# Diagnostics
+
+
+ped |> 
+  dplyr::mutate(transition_label = attr(ped, "transition_mapping")[transition]) |> 
+  dplyr::summarise(.by = c(transition_label, transition), n = dplyr::n(), events = sum(ped_status)) 
