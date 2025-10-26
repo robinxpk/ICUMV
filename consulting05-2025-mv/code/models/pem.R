@@ -45,7 +45,7 @@ if (refit_baseline) {
                                 year + primary_diagnosis + admission_type + sex +   # Factor / Categorical
                                 # Random ICU Effect (frailty)
                                 s(icu_id, bs = "re"),  
-        discrete = TRUE, # ADDED: Not in fitted model
+        discrete = TRUE,
         family = binomial(),
         # Gompertz: 
         # family = binomial(link = "cloglog"),
@@ -93,12 +93,13 @@ ndf = pammtools::make_newdata(
   # Group ndf by all categorical data
   dplyr::group_by(transition, year, primary_diagnosis, admission_type, sex) |> 
   # Add values of interest
-  pammtools::add_hazard(mdl, ci = TRUE) |> 
+  # pammtools::add_hazard(mdl, ci = TRUE) |> 
   pammtools::add_cumu_hazard(mdl, ci = TRUE) |> 
   pammtools::add_trans_prob(mdl, ci = TRUE) |> 
   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
-  # pammtools::add_hazard(mdl, ci = TRUE) |> 
-  dplyr::ungroup()
+  pammtools::add_hazard(mdl, ci = TRUE) |> 
+  dplyr::ungroup() |> 
+  dplyr::mutate(transition_label = attr(ped, "transition_mapping")[transition])
 
 
 ### Plots
@@ -106,24 +107,61 @@ ndf = pammtools::make_newdata(
 ndf |> 
     ggplot(aes(x = tend)) + 
     geom_line(aes(y = hazard)) + 
-    geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower), xmin = 0, xmax = 61, alpha = 0.1, fill = "blue") +
-    facet_wrap(~transition, ncol = 3) 
+    geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+    facet_wrap(~transition_label, ncol = 3) 
   
 # Cumu Hazard
 ndf |> 
   ggplot(aes(x = tend)) + 
   geom_line(aes(y = cumu_hazard)) + 
-  geom_ribbon(aes(ymax = cumu_upper, ymin = cumu_lower), xmin = 0, xmax = 61, alpha = 0.1, fill = "blue") +
-  facet_wrap(~transition, ncol = 3) 
+  geom_ribbon(aes(ymax = cumu_upper, ymin = cumu_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+  facet_wrap(~transition_label, ncol = 3) 
 
 # Transition Probabilities
+# WHAT is going on??? 
+ndf |> dplyr::filter(trans_upper < trans_prob)  |> dplyr::summarise(.by = c(trans_lower, trans_prob, trans_upper))
+## ---
 ndf |> 
-    ggplot(aes(x = tend)) + 
-    geom_ribbon(aes(ymax = trans_upper, ymin = trans_upper), xmin = 0, xmax = 61, alpha = 0.1, fill = "blue") +
-    geom_line(aes(y = trans_prob, color = year)) +
-    facet_wrap(~transition, ncol = 3) 
+  ggplot(aes(x = tend)) + 
+  geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+  geom_line(aes(y = trans_prob)) +
+  facet_wrap(~transition_label, ncol = 3) 
+# ### Manual calculation to compare results
+# # Use upper and lower ci from cumu_hazard bc they look fine 
+# ped |> dplyr::filter(tstart == 0) |> tidyr::separate(transition, into = c("from"), sep = "->.*")  |> dplyr::summarise(.by = from, n = sum(ped_status)) |> dplyr::mutate(p = n / sum(n))
+# initial_distribution = c(0.0844803, 0.6236355, 0.2918842, 0, 0)
 
-# Display of model results? 
+# test = ndf |> 
+#   dplyr::group_by(transition, tend) |> 
+#   tidyr::separate(transition, into = c("from","to"), sep = "->", convert = TRUE) |> 
+#   dplyr::select(from, to, cumu_lower, cumu_hazard, cumu_upper)
+
+# m = max(test$from, test$to)
+# times = sort(unique(test$tend))
+# M = array(
+#   0, dim = c(m, m, length(times)), 
+#   dimnames = list(from = seq_len(m), to = seq_len(m), tend = times)
+# )
+# for (t in seq_along(times)){
+#   sl = test |> dplyr::filter(tend == times[t])
+#   M[cbind(sl$from, sl$to, t)] = sl$cumu_hazard
+#   diag(M[,, t]) = 1 - rowSums(M[,,t])
+# }
+
+# new = data.frame() 
+# current = initial_distribution
+# for (t in seq_along(times)){
+#   new = rbind(
+#     new, c(t, current)
+#   )
+#   current = current %*% M[,,1]
+# }
+# names(new) = c("t", 1:5)
+
+# new |> 
+#   ggplot(aes(x = t, y = `5`)) + 
+#   geom_line()
+# # Display of model results? 
 
 ### Diagnostics
 # gam.check takes super long! 

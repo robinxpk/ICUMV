@@ -455,6 +455,7 @@ add_censored_columns = function(patient, censor_horizon, impute, error_date_flag
             TRUE ~ NA
         )
     )  
+
     return(patient)
 }
 

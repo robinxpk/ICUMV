@@ -123,6 +123,7 @@ create_model_df =  function(
     assertthat::assert_that(!has_instant_transitions, msg = "There remain instant transitions in the data frame. Please handle them before proceeding.")
 
     # Check that no transition from censored state to another
+    # Check: patient_transitions |> dplyr::filter(state == "censored") 
     transition_from_cens = patient_transitions |> 
         dplyr::filter(grepl("censored", transition)) |> 
         dplyr::summarise(.by = transition, n = dplyr::n()) |> 

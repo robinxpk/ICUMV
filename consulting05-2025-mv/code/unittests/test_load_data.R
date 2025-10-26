@@ -765,3 +765,8 @@ test_add_booleans = function(patient, impute, censor_horizon = 60){
 test_add_censored_columns_no_mv_discontinued_imputation(patient)
 test_add_days(patient, impute = FALSE)
 test_add_booleans(patient, impute = FALSE)
+
+# Wenn cens, dann danach keine events mehr 
+# ! assertthat case einbauen / unittest
+# NOTE: I think solving this issue with events after censoring is best solved when time is calculated
+# Because then I do not need to worry about losing / removing the dates which is a lot simpler for when I implement Wolfgangs imputation

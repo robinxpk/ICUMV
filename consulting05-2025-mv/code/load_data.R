@@ -554,6 +554,57 @@ load_data = function(
             )
         )
     
+    ### Replace start here --- 
+    # Remove all event times after censoring time, if present
+    # NOTE: Do this here to not interfer with Wolfgangs imputation. Put this into function of time creation too! 
+    # TODO: Same function as used to remove death times. Put logic into function and replace here and in other place (add_censored_columns)! 
+    entries_to_na_long = patient |> 
+        dplyr::rename(cens = censored_time) |> 
+        tidyr::pivot_longer(
+            # NOTE: the starts_with flag is necessary for unit tests to work
+            cols = ends_with("time") & !starts_with("true"),
+            names_to = "event",
+            values_to = "event_time"
+        ) |>
+        dplyr::rename(censored_time = cens) |> 
+        dplyr::filter(event_time >= censored_time) |> 
+        dplyr::select(study_id, censored_time, event, event_time) 
+
+    colnames_to_replace = entries_to_na_long |> 
+        dplyr::summarise(.by = event) |> unlist() |> unname()
+
+    # NOTE: To replace the corresponding ectires with NA, we do not use dplyr::rowwise(), we apply dplyr::join bc rowwise if often pretty inefficient
+    # entires_to_na contains the event and the date which takes place at the same time as death
+    # ONLY these are supposed to be replaced in the original data set. 
+    # This has to be considered when using tidyr::pivot_wider() because this function implicitly creates NAs by widening the long data
+    entries_to_na = entries_to_na_long |> 
+        dplyr::mutate(event_time = TRUE) |> # As flag for the join
+        dplyr::select(-censored_time) |> 
+        tidyr::pivot_wider(
+            names_from = event, 
+            values_from = event_time,
+            values_fill = FALSE 
+        ) 
+    
+    entries_with_na = entries_to_na |> 
+        dplyr::left_join(
+            patient |> dplyr::select(study_id, colnames_to_replace), # Join with patient data set to get all date columns
+            by = "study_id",
+            suffix = c("", "_lookup")
+        ) |> 
+        dplyr::mutate(
+            dplyr::across(
+                # Apply to all date columns of the entires_to_na df (!! These contain booleans! Either True --> Replace with NA or False --> keep original date)
+                .cols = dplyr::ends_with("_time"), 
+                .fns = ~ dplyr::if_else(.x, NA, get(paste0(dplyr::cur_column(), "_lookup"))) # look up current date value
+            )
+        ) 
+    
+    patient[patient$study_id %in% entries_with_na$study_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
+    ### ---------------- Replace end here
+
+
+    
     
     # Check that censored_time was created correctly
     # 1) No 99 in censored_time
