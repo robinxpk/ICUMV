@@ -25,7 +25,7 @@ augment_data = function(patient_transitions, absorbing_states = c("death", "disc
                 transition_label = transition,
                 from = state_id[from_lab],
                 to   = state_id[to_lab],
-                transition = paste(from, to, sep = " -> ")
+                transition = paste(from, to, sep = "->")
             ) 
     )
 }
@@ -102,16 +102,16 @@ create_start_stop_format = function(
     assert_only_allowed_transitions_observed = function(
         patient_transitions, 
         allowed_transitions = c(
-            "mv:no -> mv:yes",
-            "mv:no -> death", 
-            "mv:no -> hospital",
-            "mv:no -> censored",
-            "mv:yes -> mv:no", 
-            "mv:yes -> death", 
-            "mv:yes -> censored", 
-            "hospital -> death",
-            "hospital -> discharge", 
-            "hospital -> censored"
+            "mv:no->mv:yes",
+            "mv:no->death", 
+            "mv:no->hospital",
+            "mv:no->censored",
+            "mv:yes->mv:no", 
+            "mv:yes->death", 
+            "mv:yes->censored", 
+            "hospital->death",
+            "hospital->discharge", 
+            "hospital->censored"
         )
     ){
         observed_transitions = patient_transitions |> dplyr::summarise(.by = transition) |> dplyr::pull(transition)
@@ -133,7 +133,7 @@ create_start_stop_format = function(
                 tstop = dplyr::lead(time),
                 state = get_state(event_type, state_mapping = state_mapping),
                 next_state = dplyr::lead(state),
-                transition = paste0(state, " -> ", next_state),
+                transition = paste0(state, "->", next_state),
                 .keep = "unused"
             ) |> 
             dplyr::filter(
@@ -230,9 +230,25 @@ create_model_df =  function(
     "
         Based on the patient_long data frame (i.e. patient in long format), create a df containing the transitions
     "
-    patient_transitions = patient_long |> create_start_stop_format(state_mapping)
-    augmented_data = augment_data(patient_transitions)
-    return(augmented_data)
+    return(
+        patient_long |> 
+                create_start_stop_format(
+                    state_mapping = list(
+                        "icu_admission" = "mv:no",
+                        "mv_start" = "mv:yes",
+                        "mv_discontinued" = "mv:no",
+                        "icu_discharge" = "hospital",
+                        "hospital_discharge" = "discharge",
+                        "death" = "death",
+                        "censored" = "censored"
+                    ),
+                    debug = FALSE
+                ) |> 
+                augment_data()
+    )
+    # patient_transitions = patient_long |> create_start_stop_format(state_mapping)
+    # augmented_data = augment_data(patient_transitions)
+    # return(augmented_data)
 }
 
 get_state = function(
@@ -258,7 +274,7 @@ create_per_transition_single_state_task = function(task_multi_state, .transition
     )
 }
 
-create_ped_data = function(patient_transitions, ped_formula){
+create_ped_data = function(patient_transitions){
     ped = pammtools::as_ped(
         data = patient_transitions,
         ### Confounder Model: 
@@ -275,18 +291,19 @@ create_ped_data = function(patient_transitions, ped_formula){
         # -	bmi: BMI 
         # -	icu_id: a random ICU effect 
         formula = Surv(tstart, tstop, status) ~ n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + 
-                                                year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
-                                                completed_mv_duration + country_id,  
-        # formula = Surv(tstart, tstop, status) ~  ped_formula,
+            year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
+            completed_mv_duration + country_id,  
         transition = "transition",
         id = "id",
         cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)
     ) 
-    ped$transition = factor(ped$transition, levels = unique(ped$transition))
 
-    # Save transition mapping as attribute
-    transition_mapping = patient_transitions |> dplyr::select(transition, transition_label) |> unique() 
-    attr(ped, "transition_mapping") = setNames(transition_mapping$transition_label, transition_mapping$transition)
+    ped$transition = factor(ped$transition, levels = unique(ped$transition))
+    ped = ped |> 
+        dplyr::left_join(
+            by = "transition",
+            patient_transitions |> dplyr::select(transition, transition_label) |> unique()
+        ) 
     
     return(ped)
 }

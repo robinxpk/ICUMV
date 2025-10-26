@@ -25,10 +25,7 @@ patient_transitions = create_model_df(patient_long)
 # -	sex: sex
 # -	bmi: BMI 
 # -	icu_id: a random ICU effect 
-ped_formula = n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + 
-              year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
-              completed_mv_duration + country_id
-ped = create_ped_data(patient_transitions, ped_formula)
+ped = create_ped_data(patient_transitions)
 
 
 # Trying to figuring out what strata are necessary
@@ -47,7 +44,6 @@ ped = create_ped_data(patient_transitions, ped_formula)
     # Assuming PH for every variable is totally implausible and looks awful. But assuming PH for all variables kind of shows that mainly transitions from mv:no seem to violate the PH assumption
     # Thus, maybe I can stratify only for transitions from mv:no
     # 2) Based on pretty much all residuals, completed_mv_duration has a time varying effect. Thus, should include a spline for that variable over time
-    
 
 if (refit_baseline) {
     baseline = mgcv::bam(
@@ -117,8 +113,11 @@ ndf = pammtools::make_newdata(
   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
   pammtools::add_hazard(mdl, ci = TRUE) |> 
   dplyr::ungroup() |> 
-  dplyr::mutate(transition_label = attr(ped, "transition_mapping")[transition])
-
+  dplyr::select(-transition_label) |> # These are not the ones we are looking for 
+  dplyr::left_join(
+    patient_transitions |> dplyr::select(transition, transition_label) |> unique(),
+    by = "transition"
+  )
 
 ### Plots
 # Hazard
@@ -188,10 +187,10 @@ ndf |>
 
 
 # (S06)
-pammtools::gg_re(mdl)
-pammtools::gg_smooth(ped, mdl, "age")
-pammtools::gg_smooth(ped, mdl, "bmi")
-pammtools::gg_smooth(ped, mdl, "apache_score")
+# pammtools::gg_re(mdl)
+# pammtools::gg_smooth(ped, mdl, "age")
+# pammtools::gg_smooth(ped, mdl, "bmi")
+# pammtools::gg_smooth(ped, mdl, "apache_score")
 
 # Takes quite some time:
 # GGally::ggpairs(patient |> dplyr::select(age, bmi, apache_score))
@@ -202,5 +201,7 @@ pammtools::gg_smooth(ped, mdl, "apache_score")
 
 
 ped |> 
-  dplyr::mutate(transition_label = attr(ped, "transition_mapping")[transition]) |> 
   dplyr::summarise(.by = c(transition_label, transition), n = dplyr::n(), events = sum(ped_status)) 
+
+
+# Warum ist state != transition
