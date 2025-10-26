@@ -193,7 +193,125 @@ write_log = function(msg, target_dir, log_file_name, log_file_encoding, open = "
     }) 
 }
 
-add_censored_columns = function(patient, censor_horizon, wolfgang_imputation, error_date_flag = as.Date("1111-01-01")){
+add_censored_columns = function(patient, censor_horizon, impute, error_date_flag = as.Date("1111-01-01")){
+    # Before taking care of dates clashing with death, check if mv_discontinued_date is !NA for patients with an NA mv_start_date
+    # Here, we first have to replace mv_start_date with icu_admission_date to ensure we do not conclude to "not MV'd"
+    patient = patient |> 
+        dplyr::mutate(
+            mv_start_date = dplyr::if_else(is.na(mv_start_date) & !is.na(mv_discontinued_date), icu_admission_date, mv_start_date)
+        )
+
+    # Set every date to NA that is exactly the same as the death date
+    # Death is an absolute state and there should not be any other event taking place at this time. 
+    # Thereby, cases like mv -> no_mv AND death simplify to no mv -> death which makes more sense
+    # ALSO: Remove any date that takes place after 60 days of icu admission
+    entries_to_na_long = patient |> 
+        dplyr::rename(death = death_date) |> 
+        dplyr::mutate(date_limit = icu_admission_date + censor_horizon - 1) |> 
+        tidyr::pivot_longer(
+            # NOTE: the starts_with flag is necessary for unit tests to work
+            cols = ends_with("date") & !starts_with("true"),
+            names_to = "event",
+            values_to = "event_date"
+        ) |>
+        dplyr::rename(death_date = death) |> 
+        # Remove dates that are exactly at death date OR any event that is after censoring time
+        dplyr::filter(event_date == death_date | event_date > date_limit) |> 
+        # dplyr::filter(event_date == death_date) |> 
+        dplyr::select(study_id, death_date, event, event_date) 
+    # Quick summary:
+    # entries_to_na_long |> dplyr::summarise(.by = event, count = dplyr::n()) 
+
+    colnames_to_replace = entries_to_na_long |> 
+        dplyr::summarise(.by = event) |> unlist() |> unname()
+
+    # NOTE: To replace the corresponding ectires with NA, we do not use dplyr::rowwise(), we apply dplyr::join bc rowwise if often pretty inefficient
+    # entires_to_na contains the event and the date which takes place at the same time as death
+    # ONLY these are supposed to be replaced in the original data set. 
+    # This has to be considered when using tidyr::pivot_wider() because this function implicitly creates NAs by widening the long data
+    entries_to_na = entries_to_na_long |> 
+        dplyr::mutate(event_date = TRUE) |> # As flag for the join
+        dplyr::select(-death_date) |> 
+        tidyr::pivot_wider(
+            names_from = event, 
+            values_from = event_date,
+            values_fill = FALSE
+        ) 
+    
+    entries_with_na = entries_to_na |> 
+        dplyr::left_join(
+            patient |> dplyr::select(study_id, colnames_to_replace), # Join with patient data set to get all date columns
+            by = "study_id",
+            suffix = c("", "_lookup")
+        ) |> 
+        dplyr::mutate(
+            dplyr::across(
+                # Apply to all date columns of the entires_to_na df (!! These contain booleans! Either True --> Replace with NA or False --> keep original date)
+                .cols = dplyr::ends_with("_date"), 
+                .fns = ~ dplyr::if_else(.x, lubridate::NA_Date_, get(paste0(dplyr::cur_column(), "_lookup"))) # look up current date value
+            )
+        ) 
+    
+    # ### Sanity check:
+    # # ONLY for those cases where entries_to_na is TRUE, the date values should be changed to NA
+    # # !! NOTE: Date values may be NA from before anyway
+    # temp_view = entries_with_na |> dplyr::left_join(entries_to_na, by = "combined_id", suffix = c("", "_cntrl")) 
+    # temp_view = temp_view |> dplyr::select(all_of(sort(names(temp_view)))) 
+    # temp_view |> View()
+    # # If _cntrl is True, then date must be NA and _lookup is non-NA
+    # # If _cntrl is False, then date must be identical to _lookup
+    # # Check cases, where this is violated:
+    # # Violation in ...
+    #     # ... discontinued date:
+    # temp_view |> 
+    #     dplyr::select(contains("mv")) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
+    #         !(mv_discontinued_date_cntrl & is.na(mv_discontinued_date) & !is.na(mv_discontinued_date_lookup))  
+    #     ) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is FALSE, then date must be identical to _lookup
+    #         !(!mv_discontinued_date_cntrl & mv_discontinued_date == mv_discontinued_date_lookup) 
+    #     )
+    #     # ... icu_discharge_date:
+    # temp_view |> 
+    #     dplyr::select(contains("icu")) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
+    #         !(icu_discharge_date_cntrl & is.na(icu_discharge_date) & !is.na(icu_discharge_date_lookup))  
+    #     ) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is FALSE, then date must be identical to _lookup
+    #         !(!icu_discharge_date_cntrl & icu_discharge_date == icu_discharge_date_lookup) 
+    #     )
+    #     # ...hospital_discharge_date:
+    # temp_view |> 
+    #     dplyr::select(contains("hospital")) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
+    #         !(hospital_discharge_date_cntrl & is.na(hospital_discharge_date) & !is.na(hospital_discharge_date_lookup))  
+    #     ) |> 
+    #     dplyr::filter(
+    #         # If _cntrl is FALSE, then date must be identical to _lookup
+    #         !(!hospital_discharge_date_cntrl & hospital_discharge_date == hospital_discharge_date_lookup) 
+    #     )
+    # Replace the date with NA where date is same as at death date
+    patient[patient$study_id %in% entries_with_na$study_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
+    # --- INTO FUNC END
+
+    # Remove any event, that takes place after 60 days after icu_admission    
+    # patient |> 
+    #     dplyr::mutate(date_limit = icu_admission_date + censor_horizon - 1) |> 
+    #     tidyr::pivot_longer(
+    #         cols = dplyr::contains("_date"),
+    #         names_to = "event",
+    #         values_to = "date"
+    #     ) |> 
+    #     dplyr::group_by(study_id) |> 
+    #     dplyr::
+
+
+
     # Contains the logic of when a patient is being censored
     # As auxiliary variable, the end_of_obs_event is introduced
     patient = patient |> 
@@ -217,6 +335,7 @@ add_censored_columns = function(patient, censor_horizon, wolfgang_imputation, er
         # This seems odd. And after talking to Wolfgang, we only censor the cases where mv:yes -> icu_discharge == hospital_discharge
         # However, even for mv:no -> icu_discharge == hospital_discharge, this seems odd. 
         # So we can later on use this flag to check extent the censored cases and check the effect on our results
+        # Also, make sure these happend during the observation period
         instant_discharge = icu_discharge_date == hospital_discharge_date & !is.na(icu_discharge_date) & !is.na(hospital_discharge_date),
         # --- Variable: end_of_obs_event ---
         # Last event of the patient.
@@ -269,8 +388,8 @@ add_censored_columns = function(patient, censor_horizon, wolfgang_imputation, er
                 # A patient has either died, is discharged from the icu or censored
                 !is.na(icu_discharge_date) ~ dplyr::case_when(
                     # First, check if any censored-case applies:
-                    # type3 censored due to non-probable discharge combination
-                    icu_discharge_date == hospital_discharge_date ~ "censored_type3",
+                    # type3 censored due to non-probable discharge combination during observation time
+                    icu_discharge_date == hospital_discharge_date & icu_discharge_date - icu_admission_date + 1  < censor_horizon~ "censored_type3",
                     # type1 censored due to more than 60 days in icu
                     icu_discharge_date - icu_admission_date + 1  > censor_horizon ~ "censored_type1",
                     # type3 censoring because discharge with mv:yes
@@ -313,7 +432,9 @@ add_censored_columns = function(patient, censor_horizon, wolfgang_imputation, er
         end_of_obs_date = dplyr::case_when(
             censored_type1 ~ icu_admission_date + censor_horizon - 1,
             # If type3 censored, then always due to non-allowed icu_discharge_dates. Thus, censor from there
-            censored_type3 ~ icu_discharge_date,
+            # NOTE: There are 2 edge cases that are of type3 censoring due to instant discharges, but lead to 61days hospital days
+            # Thus, make type3 censoring deal with potential type1 censoring
+            censored_type3 ~ pmin(icu_discharge_date, icu_admission_date + censor_horizon - 1),
             # !is.na(death_date) & !is.na(hospital_discharge_date) ~ dplyr::if_else(death_date <= hospital_discharge_date, death_date, hospital_discharge_date),
             !is.na(death_date) ~ death_date,
             !is.na(hospital_discharge_date) ~ hospital_discharge_date,
@@ -327,7 +448,7 @@ add_censored_columns = function(patient, censor_horizon, wolfgang_imputation, er
                 # If only one is NA, then the other marks the time of the corresponding event (discharge or death)
                 # If both are NA, the patient survivied longer than 60 days in the icu and is thus considered censored
             icu_censored & end_of_icu_event == "censored_type1" ~ icu_admission_date + censor_horizon - 1, # Minus 1 because the first day is already contained in icu_admission_date
-            icu_censored & end_of_icu_event == "censored_type3" ~ icu_discharge_date,
+            icu_censored & end_of_icu_event == "censored_type3" ~ pmin(icu_discharge_date, icu_admission_date + censor_horizon - 1),
             !is.na(death_date) & !is.na(icu_discharge_date) ~ dplyr::if_else(death_date <= icu_discharge_date, death_date, icu_discharge_date),
             !is.na(death_date) ~ death_date,
             !is.na(icu_discharge_date) ~ icu_discharge_date,

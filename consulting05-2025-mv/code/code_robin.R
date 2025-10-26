@@ -1,6 +1,8 @@
 ####################################
 # Load data section
 ####################################
+# Before any changes: test = readRDS("consulting05-2025-mv/data/patient_beforetype3.Rds") --> Pretty dumb name, cause this df also contains type3, but not in a good way - I guess
+# Before any changes: test = readRDS("consulting05-2025-mv/data/patient_addingtype3_noimputation.Rds") --> data set that only contains censored type3, but not yet the possibility to allow to impute the type3 censoring as Wolfgang suggested
 source("consulting05-2025-mv/code/load_data.R")
 load_data()
 

@@ -12,13 +12,15 @@ patient = patient |>
     # Fix data encoding
     encode_cols(encoding_triplets = patient_encoding_triplets) 
 
+patient = patient |> dplyr::select(!contains("orig_"))
+patient = remove_timp_stamps_from_date_cols(patient)
 
 
 
 # Define test-cases
 test_add_censored_columns_no_mv_discontinued_imputation = function(patient, censor_horizon = 60){
     # Do not allow any logic to impute dates
-    wolfgang_imputation = FALSE
+    impute = FALSE
 
     # Create a base row from which I can derive the necessary cases I would like to test 
     base_row = patient |> 
@@ -177,15 +179,25 @@ test_add_censored_columns_no_mv_discontinued_imputation = function(patient, cens
                 true_end_of_obs_date = death_date,
                 true_end_of_obs_event = "death",
                 true_end_of_icu_date = death_date,
-                true_end_of_icu_event = "death")
-        )     
-    )|> 
-    dplyr::mutate(
-        study_id = as.factor(dplyr::row_number()),
-        .before = 1
-    )
-
-   patient = add_censored_columns(patient, censor_horizon, wolfgang_imputation = wolfgang_imputation) 
+                true_end_of_icu_event = "death"),
+            ###
+            ### Odd cases: 
+            # row_index: 13
+            # hosp_admission -> icu_admission -> mv_start -> mv_discontinued == icu_discharge == hospital_discharge == death -----> death removes all other events
+            patient |> dplyr::filter(study_id == "2007_17801") |> dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+                dplyr::mutate(
+                    true_censored = FALSE, true_censored_type1 = FALSE, true_censored_type3 = FALSE, true_instant_discharge = FALSE,
+                    true_end_of_obs_date = death_date,
+                    true_end_of_obs_event = "death",
+                    true_end_of_icu_date = death_date,
+                    true_end_of_icu_event = "death")
+            )
+        ) |> 
+        dplyr::mutate(
+            study_id = as.factor(dplyr::row_number()),
+            .before = 1
+        )
+   patient = add_censored_columns(patient, censor_horizon, impute = impute) 
 
    testthat::test_that(
     "CENSORED works properly",
@@ -232,7 +244,7 @@ test_impute_mv_discontinued_dates = function(patient){
     # Use type3 censoring flag to apply Wolfgang's idea of mv_discontinued imputation
 }
 
-test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
+test_add_days = function(patient, impute, censor_horizon = 60){
     base_row = patient |> 
         dplyr::select(!contains("orig_")) |> 
         remove_timp_stamps_from_date_cols() |> 
@@ -247,6 +259,7 @@ test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
             true_hospital_days = NA,
             true_icu_days = NA
         )
+
 
     patient = dplyr::bind_rows(
         list(
@@ -327,6 +340,7 @@ test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
                 true_hospital_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1,
                 true_icu_days = as.numeric(difftime(icu_discharge_date, icu_admission_date,  units = "days")) + 1
             ),
+
             ###
             ###
             ### --- Uncensored cases: 
@@ -356,7 +370,21 @@ test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
                 death_date = mv_discontinued_date, mv_discontinued_date = NA, icu_discharge_date = NA, hospital_discharge_date = NA,
                 true_hospital_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1,
                 true_icu_days = as.numeric(difftime(death_date, icu_admission_date,  units = "days")) + 1
-            )
+            ),
+            ###
+            ### Odd cases:
+            # row_index: 13
+            # ... with: hospital_admission -> icu_admission == mv_start -> mv_discontinued -> icu_discharge == hospital_discharge
+            patient |> dplyr::filter(study_id == "2008_31105") |> dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+                dplyr::mutate(
+                    true_hospital_days = 60,
+                    true_icu_days = 60
+                ),
+            patient |> dplyr::filter(study_id == "2008_43905") |> dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+                dplyr::mutate(
+                    true_hospital_days = 60,
+                    true_icu_days = 60
+                )
         )     
     )|> 
     dplyr::mutate(
@@ -365,8 +393,8 @@ test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
     )
 
    patient = patient |> 
-    add_censored_columns(censor_horizon, wolfgang_imputation = wolfgang_imputation) |> 
-    impute_mv_discontinued_dates(impute = wolfgang_imputation) |> 
+    add_censored_columns(censor_horizon, impute = impute) |> 
+    impute_mv_discontinued_dates(impute = impute) |> 
     add_days()
 
    testthat::test_that(
@@ -380,7 +408,7 @@ test_add_days = function(patient, wolfgang_imputation, censor_horizon = 60){
    )
 }
 
-test_add_booleans = function(patient, wolfgang_imputation, censor_horizon = 60){
+test_add_booleans = function(patient, impute, censor_horizon = 60){
     base_row = patient |> 
         dplyr::select(!contains("orig_")) |> 
         remove_timp_stamps_from_date_cols() |> 
@@ -438,7 +466,7 @@ test_add_booleans = function(patient, wolfgang_imputation, censor_horizon = 60){
                 true_has_died = FALSE,
                 true_has_died_in_icu = FALSE,
                 true_has_mv = TRUE,
-                true_has_mv_before_icu = TRUE,
+                true_has_mv_before_icu = FALSE,
                 true_mv_start_date = icu_admission_date,
                 true_mv_duration = as.numeric(difftime(mv_discontinued_date, icu_admission_date,  units = "days")) + 1
             ),
@@ -678,7 +706,18 @@ test_add_booleans = function(patient, wolfgang_imputation, censor_horizon = 60){
                 true_has_mv_before_icu = FALSE,
                 true_mv_start_date = NA,
                 true_mv_duration = 0
-            )
+            ),
+            ###
+            ### Odd cases: 
+            patient |> dplyr::filter(study_id == "2007_11310") |> dplyr::select(hospital_admission_date, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date) |> 
+                dplyr::mutate(
+                    true_has_died = TRUE, 
+                    true_has_died_in_icu = TRUE, 
+                    true_has_mv = TRUE,
+                    true_has_mv_before_icu = FALSE,
+                    true_mv_start_date = icu_admission_date,
+                    true_mv_duration = as.numeric(difftime(death_date, true_mv_start_date,  units = "days")) + 1
+                )
         )     
     )|> 
     dplyr::mutate(
@@ -686,9 +725,9 @@ test_add_booleans = function(patient, wolfgang_imputation, censor_horizon = 60){
         .before = 1
     )
 
-   patient = add_censored_columns(patient, censor_horizon, wolfgang_imputation = wolfgang_imputation) |> 
+   patient = add_censored_columns(patient, censor_horizon, impute = impute) |> 
     add_days() |> 
-    impute_mv_discontinued_dates(impute = wolfgang_imputation) |> 
+    impute_mv_discontinued_dates(impute = impute) |> 
     add_booleans()
 
    testthat::test_that(
@@ -724,5 +763,5 @@ test_add_booleans = function(patient, wolfgang_imputation, censor_horizon = 60){
 
 # Run Tests
 test_add_censored_columns_no_mv_discontinued_imputation(patient)
-test_add_days(patient, wolfgang_imputation = FALSE)
-test_add_booleans(patient, wolfgang_imputation = FALSE)
+test_add_days(patient, impute = FALSE)
+test_add_booleans(patient, impute = FALSE)

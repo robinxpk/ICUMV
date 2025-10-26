@@ -6,6 +6,7 @@ load_data = function(
     filter_orig_variables = TRUE, # There are a bunch of variables inside the data set. Some of them seem not correct or are just noise (for now). We used the prefix "orig_" for suspicious variables. This flag filters these variables if desired
     error_date_flag = as.Date("1111-01-01"), # Used as check for date variables. Because some dates may be NA, our assert section cannot rely on checking for NA values. Instead, we check for the error_date_flag
     censor_horizon = 60, # Number of days after which a subject is censored
+    impute = FALSE, # Impute mv_discontinued_dates using Wolfgang's suggestions
     low_protein_threshold = 0.8, # Threshold for protein intake to not be considered as having low protein intake
     low_calorie_ratio_threshold = 0.7 # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
 ){
@@ -247,11 +248,10 @@ load_data = function(
     # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
     impute = FALSE
     patient = patient |> 
-        add_censored_column() |> 
+        add_censored_columns(censor_horizon = censor_horizon, impute = impute) |> 
         impute_mv_discontinued_dates(impute) |> 
         add_days() |> 
         add_booleans()
-    browser()
 
     # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
     # This is probably an error in the data. The above logic assigned a censored_type3 flag for those observations:
@@ -301,104 +301,6 @@ load_data = function(
     # (SECOND TIME) Remove patients we identified to have a reason for exclusion
     patient = patient |> 
         dplyr::filter(!study_id %in% removed_patient$study_id) 
-
-
-    # TODO: Would be nice to put this into an extra function. Looks messy
-    # --- INTO FUNC START
-    # Set every date to NA that is exactly the same as the death date
-    # Death is an absolute state and there should not be any other event taking place at this time. 
-    # Thereby, cases like mv -> no_mv AND death simplify to no mv -> death which makes more sense
-    entries_to_na_long = patient |> 
-        dplyr::rename(death = death_date) |> 
-        tidyr::pivot_longer(
-            cols = ends_with("date"),
-            names_to = "event",
-            values_to = "event_date"
-        ) |>
-        dplyr::filter(event != "end_of_obs_date") |>  # This date was only used to identify censored observations
-        dplyr::rename(death_date = death) |> 
-        dplyr::filter(event_date == death_date) |> 
-        dplyr::select(study_id, death_date, event, event_date) 
-    # Quick summary:
-    # entires_to_na |> dplyr::summarise(.by = event_type, count = dplyr::n()) 
-
-    colnames_to_replace = entries_to_na_long |> 
-        dplyr::summarise(.by = event) |> unlist() |> unname()
-
-    # NOTE: To replace the corresponding ectires with NA, we do not use dplyr::rowwise(), we apply dplyr::join bc rowwise if often pretty inefficient
-    # entires_to_na contains the event and the date which takes place at the same time as death
-    # ONLY these are supposed to be replaced in the original data set. 
-    # This has to be considered when using tidyr::pivot_wider() because this function implicitly creates NAs by widening the long data
-    entries_to_na = entries_to_na_long |> 
-        dplyr::mutate(event_date = TRUE) |> # As flag for the join
-        dplyr::select(-death_date) |> 
-        tidyr::pivot_wider(
-            names_from = event, 
-            values_from = event_date,
-            values_fill = FALSE
-        ) 
-    
-    entries_with_na = entries_to_na |> 
-        dplyr::left_join(
-            patient |> dplyr::select(study_id, colnames_to_replace), # Join with patient data set to get all date columns
-            by = "study_id",
-            suffix = c("", "_lookup")
-        ) |> 
-        dplyr::mutate(
-            dplyr::across(
-                # Apply to all date columns of the entires_to_na df (!! These contain booleans! Either True --> Replace with NA or False --> keep original date)
-                .cols = dplyr::ends_with("_date"), 
-                .fns = ~ dplyr::if_else(.x, lubridate::NA_Date_, get(paste0(dplyr::cur_column(), "_lookup"))) # look up current date value
-            )
-        ) 
-    
-    # ### Sanity check:
-    # # ONLY for those cases where entries_to_na is TRUE, the date values should be changed to NA
-    # # !! NOTE: Date values may be NA from before anyway
-    # temp_view = entries_with_na |> dplyr::left_join(entries_to_na, by = "combined_id", suffix = c("", "_cntrl")) 
-    # temp_view = temp_view |> dplyr::select(all_of(sort(names(temp_view)))) 
-    # temp_view |> View()
-    # # If _cntrl is True, then date must be NA and _lookup is non-NA
-    # # If _cntrl is False, then date must be identical to _lookup
-    # # Check cases, where this is violated:
-    # # Violation in ...
-    #     # ... discontinued date:
-    # temp_view |> 
-    #     dplyr::select(contains("mv")) |> 
-    #     dplyr::filter(
-    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
-    #         !(mv_discontinued_date_cntrl & is.na(mv_discontinued_date) & !is.na(mv_discontinued_date_lookup))  
-    #     ) |> 
-    #     dplyr::filter(
-    #         # If _cntrl is FALSE, then date must be identical to _lookup
-    #         !(!mv_discontinued_date_cntrl & mv_discontinued_date == mv_discontinued_date_lookup) 
-    #     )
-    #     # ... icu_discharge_date:
-    # temp_view |> 
-    #     dplyr::select(contains("icu")) |> 
-    #     dplyr::filter(
-    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
-    #         !(icu_discharge_date_cntrl & is.na(icu_discharge_date) & !is.na(icu_discharge_date_lookup))  
-    #     ) |> 
-    #     dplyr::filter(
-    #         # If _cntrl is FALSE, then date must be identical to _lookup
-    #         !(!icu_discharge_date_cntrl & icu_discharge_date == icu_discharge_date_lookup) 
-    #     )
-    #     # ...hospital_discharge_date:
-    # temp_view |> 
-    #     dplyr::select(contains("hospital")) |> 
-    #     dplyr::filter(
-    #         # If _cntrl is TRUE, then date must be NA and _lookup is non-NA
-    #         !(hospital_discharge_date_cntrl & is.na(hospital_discharge_date) & !is.na(hospital_discharge_date_lookup))  
-    #     ) |> 
-    #     dplyr::filter(
-    #         # If _cntrl is FALSE, then date must be identical to _lookup
-    #         !(!hospital_discharge_date_cntrl & hospital_discharge_date == hospital_discharge_date_lookup) 
-    #     )
-    # --- INTO FUNC END
-    
-    # Replace the date with NA where date is same as at death date
-    patient[patient$study_id %in% entries_with_na$study_id, colnames_to_replace] = entries_with_na[, colnames_to_replace]
 
     # Asserts ---
     # TODO: Add assert case to check everything went fine here    
@@ -565,7 +467,7 @@ load_data = function(
 
     # Check that no patient has any event at the same time as their time of death
     has_no_simultaneous_event_with_death = patient |> 
-        dplyr::select(study_id, death = death_date, ends_with("_date"), -end_of_obs_date) |> 
+        dplyr::select(study_id, death = death_date, ends_with("_date"), -end_of_obs_date, -end_of_icu_date) |> 
         dplyr::filter(
             dplyr::if_any(
                 ends_with("_date"), 
@@ -652,7 +554,6 @@ load_data = function(
             )
         )
     
-    # 
     
     # Check that censored_time was created correctly
     # 1) No 99 in censored_time
@@ -920,7 +821,6 @@ load_data = function(
     assertthat::assert_that(!has_NA_in_factor_variable, msg = "The final patient_long data set contains NAs in a factor variable. This should not be the case. Instead, use factor 'missing' to replace NAs.")
  
 
-    browser()
     saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
     saveRDS(patient_long, file = "consulting05-2025-mv/data/patient_long.Rds")
     saveRDS(removed_patient, file = "consulting05-2025-mv/data/removed_patient.Rds")
