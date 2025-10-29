@@ -89,7 +89,9 @@ excluded_cols_for_orig_prefix = c(
     "admission_type", # admission category (surgical elective/emergency, medical)
     "age", # age
     "sex", # sex
-    "bmi" # BMI 
+    "bmi", # BMI 
+    "sofa_score", # SOFA score (at admission?)
+    "sofa_pf_ratio" # lung function measurement
 )
 
 # Correct types ---

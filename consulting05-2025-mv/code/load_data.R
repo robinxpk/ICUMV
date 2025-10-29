@@ -765,7 +765,7 @@ load_data = function(
         # - number of days with propofol therapy between days 0-4 post admission
             # Variable: propofol_yn (25 missing)
             n_days_propofol_d1_4 = sum(propofol > 0)
-        )
+        ) 
 
         # dplyr::mutate(
         #     nutrition_route = as.factor(dplyr::case_when(
