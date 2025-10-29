@@ -530,9 +530,12 @@ run_parallel_model_selection = function(
     lower_model = NULL,
     epsilon = 1e-3,
     verbose = TRUE,
+    model_selection_dir = "consulting05-2025-mv/code/models/model_selection/",
     ...
 ){
+    start_time = Sys.time()
     direction = match.arg(direction, choices = c("forward", "backward", "both"))
+    remaining_addons = as.character(addons)
 
     # --- Initial checks ---
     if (!inherits(base_model, "gam") && !inherits(base_model, "bam")) {
@@ -546,25 +549,12 @@ run_parallel_model_selection = function(
     current_model = base_model
     current_formula = formula(current_model)
     current_selection_criterion_value = get_model_selection_criteria(current_model)
-    if (verbose) cat(paste0("Initial", selection_criterion,":", current_selection_criterion_value, "\n"))
-
-    remaining_addons <- as.character(addons)
-    history <- data.frame(
-        step = 0, 
-        action = NA_character_,
-        term = NA_character_, 
-        selection_criterion = current_selection_criterion_value,
-        stringsAsFactors = FALSE
-    )
 
     improved <- TRUE
     step_no <- 0
 
-
-
-
-
     while (improved) {
+        step_start_time = Sys.time()
         step_no <- step_no + 1
         candidates <- list()
         cand_aics <- numeric()
@@ -572,61 +562,54 @@ run_parallel_model_selection = function(
         terms <- character()
 
 
-        formulas = get_model_formulas(current_formula, remaining_addons, direction)
+        formulas = get_model_formulas(current_formula, remaining_addons, direction, lower_model = lower_model)
+        message(paste0("=== Step #", step_no, " ==="))
+        message(paste("== Current model formula:\n", deparse1(current_formula, width.cutoff = 500L)))
+        message(paste0("== Current criterion value [", selection_criterion,"]:", current_selection_criterion_value))
+
 
         models = fit_models(
             formulas = formulas,
             data = data,
-            n_cores = n_cores
+            n_cores = n_cores,
+            step_no = step_no
         )
-        browser()
+        candidates = models |> dplyr::filter(!is.na(selection_criterion))
 
         # --- Evaluate candidates ---
-        if (length(cand_aics) == 0) {
+        if (nrow(candidates) == 0) {
             if (verbose) cat("No candidate terms could be fitted. Stopping.\n")
             break
         }
 
-        best_idx <- which.min(cand_aics)
-        best_action <- actions[best_idx]
-        best_term <- terms[best_idx]
-        best_model <- candidates[[best_idx]]
-        best_aic <- cand_aics[best_idx]
-        delta_aic <- current_aic - best_aic
-
-        if (verbose) {
-            cat(sprintf("\nBest move (step %d): %s %s | AIC = %.6f | ΔAIC = %.6f\n",
-            step_no, best_action, best_term, best_aic, delta_aic))
-        }
+        best_candidate = candidates |> 
+            dplyr::filter(selection_criterion == min(selection_criterion )) |> 
+            dplyr::mutate(delta_criterion = current_selection_criterion_value - selection_criterion)
 
         # --- Apply step if meaningful improvement ---
-        if (delta_aic > epsilon) {
-            current_model <- best_model
-            current_formula <- formula(current_model)
-            current_aic <- best_aic
+        if (best_candidate$delta_criterion > epsilon) {
+            lookup_filepath = "consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt"
+            data.table::fread(lookup_filepath, sep = ";", showProgress = FALSE) |> 
+                dplyr::mutate(formula = gsub('""', '"', formula)) |> 
+                dplyr::mutate(best = dplyr::if_else(formula == best_candidate$formula, TRUE, best)) |> 
+                data.table::fwrite(lookup_filepath, sep = ";")
 
-            if (best_action == "add") {
-                remaining_addons <- setdiff(remaining_addons, best_term)
-            } else if (best_action == "remove") {
-                remaining_addons <- union(remaining_addons, best_term)
-            }
 
-            history <- rbind(history, data.frame(
-                step = step_no,
-                action = best_action,
-                term = best_term,
-                AIC = current_aic,
-                stringsAsFactors = FALSE
-            ))
+            current_formula <- as.formula(best_candidate$formula)
+            current_selection_criterion_value = best_candidate$selection_criterion
 
-            if (verbose) cat("  ->", toupper(best_action), best_term, "| New AIC:", current_aic, "\n")
+            # Only consider what remains of the potential addons
+            used_variables = stringr::str_split(best_candidate$formula, pattern = " ~ | \\+ ") |> unlist()
+            remaining_addons = setdiff(remaining_addons, used_variables)
+            message(paste0("== Remaining Addons: "), length(remaining_addons))
+            if (length(remaining_addons == 0) & direction == "forward") improved = FALSE
         } else {
-            if (verbose) cat("No meaningful AIC improvement (<= epsilon). Stopping.\n")
             improved <- FALSE
         }
+        message(paste0("== Step Duration: ", difftime(Sys.time(), step_start_time, units = "mins"), "\n"))
     }
 
-    attr(current_model, "stepwise_history") <- history
+    message(paste0("== Total Runtime: ", difftime(Sys.time(), start_time, units = "mins")))
     return(current_model)
 }
 
@@ -678,38 +661,83 @@ get_model_formulas = function(current_formula, remaining_addons, direction, lowe
     return(formulas)
 }
 
+fit_models = function(formulas, data, n_cores, step_no){
 
-fit_models = function(formulas, data, n_cores){
 
-    fit_model = function(formula, data){
-        result = list(formula =  deparse1(formula, width.cutoff = 500L), character(1L), error = NA_character_, selection_criterion = NA_real_)
-
-        fit <- try(mgcv::bam(formula = formula, data = data, discrete = TRUE, family = binomial(), method = "fREML"), silent = TRUE)
-
-        if (inherits(fit, "try-error")) {
-            if (verbose) print("Could not fit")
-            result$error = "Could not fit"
-            return(result)
-        } else {
-            result$selection_criterion = get_model_selection_criteria(fit) 
-            return(result)
-        }
-    }
-
-    cluster = parallel::makeCluster(n_cores, outfile = "cluster.log")
-    doParallel::registerDoParallel(cluster)
-    on.exit(parallel::stopCluster(cluster))
 
     result_list = foreach(
             formula = formulas,
-            .combine = "c",                 # return a list; combine later
+            .combine = "c",                 
             .inorder = FALSE,                  # allow out-of-order completion
-            # .errorhandling = "remove",         # drop failed iterations automatically; ! Comment out for debuggin!
+            .errorhandling = "remove",         # drop failed iterations automatically; ! Comment out for debuggin!
             .packages = c("mgcv"),            # packages needed on workers
-            .export   = c("get_model_selection_criteria")  # objects/functions used
+            .export   = c("get_model_selection_criteria", "fit_model", "load_model_fit", "save_model_fit")  # objects/functions used
         )  %dorng% {
-            list(fit_model(formula, data)) # Wrap another list around it due to how results are combined (NOTE: list combine went crazy tho so choose c-combine)
+            list(fit_model(formula, data, step_no)) # Wrap another list around it due to how results are combined (NOTE: list combine went crazy tho so choose c-combine)
         }    
 
     return(data.table::rbindlist(result_list, use.names = TRUE))
+}
+
+
+fit_model = function(formula, data, step_no, model_selection_dir = "consulting05-2025-mv/code/models/model_selection/", model_lookup_filename = "model_lookup_file.txt", verbose = FALSE){
+    result = list(formula =  deparse1(formula, width.cutoff = 500L), error = NA_character_, selection_criterion = NA_real_, step_no = step_no)
+
+    loaded_fit = load_model_fit(result$formula, paste0(model_selection_dir, model_lookup_filename))
+    model_already_fitted = nrow(loaded_fit) != 0
+
+    if (model_already_fitted) {
+        # If the model has already been fitted in previous runs, read the results without fitting the model again
+        message("= Was able to recycle fitted model")
+        result = as.list(loaded_fit)
+    } else {
+        # The model has not been fitted yet, so we fit it and save the model as well as the results
+        fit <- try(mgcv::bam(formula = formula, data = data, discrete = TRUE, family = binomial(), method = "fREML"), silent = TRUE)
+        if (inherits(fit, "try-error")) {
+            if (verbose) print("Could not fit")
+            result$error = attr(fit, "condition")$message
+        } else {
+            result$selection_criterion = get_model_selection_criteria(fit) 
+        }
+
+        # To not have clashing IDs - which are supposed to identify the model - use random numbers
+        # Sounds weird, but the ID simply needs to be unique. So the one thing that would mess up my saving process is if two worker access the file at the same time
+        # Because then, the last ID is the same. If the new ID is deterministic based on the previous ID, the two workers fit a different model with the same id...
+        # result$id = sample.int(1e10, 1)
+        # Flag to denote the best model of the run
+        result$best = FALSE
+
+        save_model_fit(result, fit, paste0(model_selection_dir, model_lookup_filename))
+    }
+
+    return(result)
+}
+
+
+save_model_fit = function(result, fit, model_lookup_filepath){
+    # After fitting a model, add an info row to the model_lookup_file 
+
+    # Save the results of the model fit
+    data.table::fwrite(result |> data.table::as.data.table(), model_lookup_filepath, append = TRUE, sep = ";")
+
+    # Save fitted model - delete later on to not clutter the directory
+    # But if not saved, I'd have to fit the model of choice again after selection by criterion
+    # if (is.na(result$error)) {
+    #     saveRDS(fit, file = paste0(model_selection_dir, "model_", result$id, ".Rds"))
+    # }
+}
+
+load_model_fit = function(formula, model_lookup_filepath){
+    # Use the model_lookup file to load the model results, if it already exists. 
+    # If no model could be found, return NULL for the model to be fitted later on
+    return(
+        # read.csv2(model_lookup_filepath) |> 
+        data.table::fread(model_lookup_filepath, sep = ";", showProgress = FALSE) |> 
+            dplyr::mutate(formula = gsub('""', '"', formula)) |> 
+            # Use gsub here to replace the additonal " in the formula. These come from somehwere...? 
+            dplyr::filter(formula == !!formula) |> 
+            # dplyr::filter(formula == gsub(pattern = "\\", replacement = "", x = !!formula)) |> 
+            # There should never be multiple model fits, but use head to ensure running w/o failure
+            head(1) 
+    )
 }
