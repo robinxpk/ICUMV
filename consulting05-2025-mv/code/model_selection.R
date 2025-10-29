@@ -6,6 +6,7 @@ baseline_filename = "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
 bestmodel_filename = "consulting05-2025-mv/code/models/model_selection/bestmodel.Rds"
 
 # Run model selection
+# TODO: put factorization into load_data
 patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds") |> 
   dplyr::mutate(
     n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
@@ -15,7 +16,7 @@ patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
   )
 patient_transitions = create_model_df(patient_long) 
 ped = create_ped_data(patient_transitions)
-n_cores = 4
+n_cores = 20
 baseline = readRDS(file = baseline_filename)
 
 cluster = parallel::makeCluster(n_cores, outfile = "cluster.log")
@@ -64,8 +65,11 @@ bestmodel = run_parallel_model_selection(
 )
 saveRDS(bestmodel, bestmodel_filename)
 
-history = read.csv2("consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt")
+history = read.csv2("consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt") |> 
+  dplyr::mutate(selection_criterion = as.numeric(selection_criterion))
 
 history |> 
-    ggplot(aes(x = step_no, y = selection_criterion)) +
-    geom_boxplot()
+    dplyr::mutate(log_selection_criterion = log(selection_criterion)) |> 
+    ggplot(aes(color = best, x = as.factor(step_no), y = log_selection_criterion)) +
+    geom_boxplot() + 
+    facet_wrap(~as.factor(step_no), scales = "free")
