@@ -11,6 +11,8 @@ libs = c(
     "mvna",
     "tidyverse",
     "ggplot2",
+    "doParallel", # Used to fit models in parallel
+    "doRNG",      # Used to fit models in parallel
     "ggrepel", # Used in plots to avoid overlapping text labels
     "testthat", # For unit testing
     "DIZtools", # To evaluate NA == NA to TRUE
@@ -19,7 +21,7 @@ libs = c(
     "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital
     "languageserver", # Required for R extension
-    "mlr3", "mlr3learners", "mlr3viz", "randomForestSRC","pracma", # ML packages
+    # "mlr3", "mlr3learners", "mlr3viz", "randomForestSRC","pracma", # ML packages
     "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
 )
 install.packages(libs)

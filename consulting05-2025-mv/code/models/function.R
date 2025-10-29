@@ -1,3 +1,6 @@
+library(doParallel)
+library(doRNG)
+
 augment_data = function(patient_transitions, absorbing_states = c("death", "discharge")){
     # Use pammtools to add counterfactual transitions for every id 
     # 
@@ -292,7 +295,7 @@ create_ped_data = function(patient_transitions){
         # -	icu_id: a random ICU effect 
         formula = Surv(tstart, tstop, status) ~ n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + 
             year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +  
-            completed_mv_duration + country_id,  
+            completed_mv_duration + country_id + sofa_score,  
         transition = "transition",
         id = "id",
         cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)
@@ -304,7 +307,8 @@ create_ped_data = function(patient_transitions){
             patient_transitions |> dplyr::select(transition, transition_label) |> unique()
         ) 
     ped$transition = factor(ped$transition, levels = unique(ped$transition))
-    
+    ped = ped |> dplyr::mutate(from_mvno = startsWith(as.character(transition_label), "mv:no")) 
+
     return(ped)
 }
 
@@ -512,4 +516,200 @@ calculate_schoenfeld_residuals = function(
         mean(risk_set[[variable]] - rep(expected_variable_value, nrow(risk_set)))
     )
 
+}
+
+
+
+run_parallel_model_selection = function(
+    base_model,
+    data,
+    n_cores, 
+    addons,
+    direction, 
+    selection_criterion = "aic",
+    lower_model = NULL,
+    epsilon = 1e-3,
+    verbose = TRUE,
+    ...
+){
+    direction = match.arg(direction, choices = c("forward", "backward", "both"))
+
+    # --- Initial checks ---
+    if (!inherits(base_model, "gam") && !inherits(base_model, "bam")) {
+        stop("base_model must be a fitted mgcv::gam or mgcv::bam object")
+    }
+    if (!is.null(lower_model) &&
+        (!inherits(lower_model, "gam") && !inherits(lower_model, "bam"))) {
+        stop("lower_model must be a fitted mgcv::gam or mgcv::bam object")
+    }
+
+    current_model = base_model
+    current_formula = formula(current_model)
+    current_selection_criterion_value = get_model_selection_criteria(current_model)
+    if (verbose) cat(paste0("Initial", selection_criterion,":", current_selection_criterion_value, "\n"))
+
+    remaining_addons <- as.character(addons)
+    history <- data.frame(
+        step = 0, 
+        action = NA_character_,
+        term = NA_character_, 
+        selection_criterion = current_selection_criterion_value,
+        stringsAsFactors = FALSE
+    )
+
+    improved <- TRUE
+    step_no <- 0
+
+
+
+
+
+    while (improved) {
+        step_no <- step_no + 1
+        candidates <- list()
+        cand_aics <- numeric()
+        actions <- character()
+        terms <- character()
+
+
+        formulas = get_model_formulas(current_formula, remaining_addons, direction)
+
+        models = fit_models(
+            formulas = formulas,
+            data = data,
+            n_cores = n_cores
+        )
+        browser()
+
+        # --- Evaluate candidates ---
+        if (length(cand_aics) == 0) {
+            if (verbose) cat("No candidate terms could be fitted. Stopping.\n")
+            break
+        }
+
+        best_idx <- which.min(cand_aics)
+        best_action <- actions[best_idx]
+        best_term <- terms[best_idx]
+        best_model <- candidates[[best_idx]]
+        best_aic <- cand_aics[best_idx]
+        delta_aic <- current_aic - best_aic
+
+        if (verbose) {
+            cat(sprintf("\nBest move (step %d): %s %s | AIC = %.6f | ΔAIC = %.6f\n",
+            step_no, best_action, best_term, best_aic, delta_aic))
+        }
+
+        # --- Apply step if meaningful improvement ---
+        if (delta_aic > epsilon) {
+            current_model <- best_model
+            current_formula <- formula(current_model)
+            current_aic <- best_aic
+
+            if (best_action == "add") {
+                remaining_addons <- setdiff(remaining_addons, best_term)
+            } else if (best_action == "remove") {
+                remaining_addons <- union(remaining_addons, best_term)
+            }
+
+            history <- rbind(history, data.frame(
+                step = step_no,
+                action = best_action,
+                term = best_term,
+                AIC = current_aic,
+                stringsAsFactors = FALSE
+            ))
+
+            if (verbose) cat("  ->", toupper(best_action), best_term, "| New AIC:", current_aic, "\n")
+        } else {
+            if (verbose) cat("No meaningful AIC improvement (<= epsilon). Stopping.\n")
+            improved <- FALSE
+        }
+    }
+
+    attr(current_model, "stepwise_history") <- history
+    return(current_model)
+}
+
+get_model_selection_criteria = function(
+    current_model,
+    selection_criteria = "aic"
+){
+    if (selection_criteria == "aic") return(AIC(current_model))
+}
+
+get_model_formulas = function(current_formula, remaining_addons, direction, lower_model = NULL, verbose = FALSE){
+    # Returns list of all formulas based on the the direction
+    formulas = c()
+
+    # --- FORWARD STEP ---
+    if (direction %in% c("forward", "both") && length(remaining_addons) > 0) {
+        for (i in seq_along(remaining_addons)){
+            addon = remaining_addons[i]
+            new_formula = try(update(current_formula, paste(". ~ . +", addon)), silent = TRUE)
+            if (verbose) cat("New formula", deparse(new_formula), "\n")
+            if (inherits(new_formula, "try-error")) {
+                if (verbose) print("Formula update failed, skip")
+                next
+            }
+            formulas = c(new_formula, formulas)
+        }
+    }
+
+    # --- BACKWARD STEP ---
+    if (direction %in% c("backward", "both")) {
+        current_terms <- attr(terms.formula(current_formula), "term.labels")
+        # If lower_model given, get lower terms (never remove below that)
+        lower_terms <- if (!is.null(lower_model)) attr(terms.formula(formula(lower_model)), "term.labels") else character(0)
+        removable <- setdiff(current_terms, lower_terms)
+
+        if (length(removable) > 0) {
+            for (term in removable) {
+                new_formula <- try(update(current_formula, paste(". ~ . -", term)), silent = TRUE)
+                if (verbose) cat("Try removing", term, "->", deparse(new_formula), "\n")
+                if (inherits(new_formula, "try-error")) {
+                    if (verbose) print("Formula update failed, skip")
+                    next
+                }
+            formulas = c(new_formula, formulas)
+            }
+        }
+    }
+
+    return(formulas)
+}
+
+
+fit_models = function(formulas, data, n_cores){
+
+    fit_model = function(formula, data){
+        result = list(formula =  deparse1(formula, width.cutoff = 500L), character(1L), error = NA_character_, selection_criterion = NA_real_)
+
+        fit <- try(mgcv::bam(formula = formula, data = data, discrete = TRUE, family = binomial(), method = "fREML"), silent = TRUE)
+
+        if (inherits(fit, "try-error")) {
+            if (verbose) print("Could not fit")
+            result$error = "Could not fit"
+            return(result)
+        } else {
+            result$selection_criterion = get_model_selection_criteria(fit) 
+            return(result)
+        }
+    }
+
+    cluster = parallel::makeCluster(n_cores, outfile = "cluster.log")
+    doParallel::registerDoParallel(cluster)
+    on.exit(parallel::stopCluster(cluster))
+
+    result_list = foreach(
+            formula = formulas,
+            .combine = "c",                 # return a list; combine later
+            .inorder = FALSE,                  # allow out-of-order completion
+            # .errorhandling = "remove",         # drop failed iterations automatically; ! Comment out for debuggin!
+            .packages = c("mgcv"),            # packages needed on workers
+            .export   = c("get_model_selection_criteria")  # objects/functions used
+        )  %dorng% {
+            list(fit_model(formula, data)) # Wrap another list around it due to how results are combined (NOTE: list combine went crazy tho so choose c-combine)
+        }    
+
+    return(data.table::rbindlist(result_list, use.names = TRUE))
 }

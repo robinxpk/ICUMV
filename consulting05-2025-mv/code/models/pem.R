@@ -225,3 +225,110 @@ plot_df |>
     # And create ndf / plot df right away cause that takes ages as well and is pretty damn large, too
     # Also, save some model diagnostics (schoenfeld?) or IC value somewhere
       # --> Need to evaluate schoenfeld based on fitted model, too...
+
+
+# Run model selection
+base_model = mgcv::bam(
+    formula = ped_status ~  transition + 
+                            s(tend, by = transition, bs = "cr"),
+                            # # Time varying variables
+                            # completed_mv_duration + 
+                            # # Time constant variables
+                            # ## -- Summary of first 4 days info (all numerical - discrete)
+                            # n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 +   
+                            # ## -- Variables at admission
+                            # apache_score + age + bmi +                          # Numerical
+                            # year + primary_diagnosis + admission_type + sex +   # Factor / Categorical
+                            # Random ICU Effect (frailty)
+                            # s(icu_id, bs = "re"),  
+    discrete = TRUE,
+    family = binomial(),
+    # Gompertz: 
+    # family = binomial(link = "cloglog"),
+    data = ped,
+    method = "fREML" 
+)
+
+n_cores = 2
+
+
+run_parallel_model_selection(
+  base_model = base_model, 
+  data = ped,
+  direction = "both",
+  n_cores = 2, 
+  addons = c(
+    'completed_mv_duration',
+    's(completed_mv_duration, bs="cr")'
+    # 's(completed_mv_duration, by=transition, bs="cr")',
+    # 's(completed_mv_duration, by=tend, bs="cr")',
+    # 's(tend, by=completed_mv_duration, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, completed_mv_duration, by=transition)',
+    # 'te(tend, completed_mv_duration, by=transition)',  # is this equivalent for the above?
+
+    # 'n_days_oral_nutrition_d1_4',
+    # 's(n_days_oral_nutrition_d1_4, bs="cr")',
+    # 's(n_days_oral_nutrition_d1_4, by=transition, bs="cr")',
+    # 's(n_days_oral_nutrition_d1_4, by=tend, bs="cr")',
+    # 's(tend, by=n_days_oral_nutrition_d1_4, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, n_days_oral_nutrition_d1_4, by=transition)',
+    # 'te(tend, n_days_oral_nutrition_d1_4, by=transition)',  # is this equivalent for the above?
+
+    # 'n_days_low_protein_intake_d1_4',
+    # 's(n_days_low_protein_intake_d1_4, bs="cr")',
+    # 's(n_days_low_protein_intake_d1_4, by=transition, bs="cr")',
+    # 's(n_days_low_protein_intake_d1_4, by=tend, bs="cr")',
+    # 's(tend, by=n_days_low_protein_intake_d1_4, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, n_days_low_protein_intake_d1_4, by=transition)',
+    # 'te(tend, n_days_low_protein_intake_d1_4, by=transition)',  # is this equivalent for the above?
+
+    # 'n_days_low_calorie_intake_d1_4',
+    # 's(n_days_low_calorie_intake_d1_4, bs="cr")',
+    # 's(n_days_low_calorie_intake_d1_4, by=transition, bs="cr")',
+    # 's(n_days_low_calorie_intake_d1_4, by=tend, bs="cr")',
+    # 's(tend, by=n_days_low_calorie_intake_d1_4, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, n_days_low_calorie_intake_d1_4, by=transition)',
+    # 'te(tend, n_days_low_calorie_intake_d1_4, by=transition)',  # is this equivalent for the above?
+
+    # 'n_days_propofol_d1_4',
+    # 's(n_days_propofol_d1_4, bs="cr")',
+    # 's(n_days_propofol_d1_4, by=transition, bs="cr")',
+    # 's(n_days_propofol_d1_4, by=tend, bs="cr")',
+    # 's(tend, by=n_days_propofol_d1_4, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, n_days_propofol_d1_4, by=transition)',
+    # 'te(tend, n_days_propofol_d1_4, by=transition)',  # is this equivalent for the above?
+
+    # 'apache_score',
+    # 's(apache_score, bs="cr")',
+    # 's(apache_score, by=transition, bs="cr")',
+    # 's(apache_score, by=tend, bs="cr")',
+    # 's(tend, by=apache_score, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, apache_score, by=transition)',
+    # 'te(tend, apache_score, by=transition)',  # is this equivalent for the above?
+
+    # 'age',
+    # 's(age, bs="cr")',
+    # 's(age, by=transition, bs="cr")',
+    # 's(age, by=tend, bs="cr")',
+    # 's(tend, by=age, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, age, by=transition)',
+    # 'te(tend, age, by=transition)',  # is this equivalent for the above?
+
+    # 'bmi',
+    # 's(bmi, bs="cr")',
+    # 's(bmi, by=transition, bs="cr")',
+    # 's(bmi, by=tend, bs="cr")',
+    # 's(tend, by=bmi, bs="cr")',  # is this equivalent for the above?
+    # 's(tend, bmi, by=transition)',
+    # 'te(tend, bmi, by=transition)',  # is this equivalent for the above?
+
+    # 'year',
+    # 'year:transition',
+    # 'primary_diagnosis',
+    # 'primary_diagnosis:transition',
+    # 'admission_type',
+    # 'admission_type:transition',
+    # 'sex',
+    # 'sex:transition'
+    )
+)
