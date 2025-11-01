@@ -9,29 +9,33 @@ load_data()
 # Set option to have nice terminal data.frame display
 options(tibble.print_min = 10, tibble.print_max = 20)
 
-patient = readRDS("consulting05-2025-mv/data/patient.Rds")
-patient_old = readRDS("consulting05-2025-mv/data/patient_full_dates.Rds")
+patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+patient_old <- readRDS("consulting05-2025-mv/data/patient_full_dates.Rds")
 # Patients with mv_duration < 1; which gave motivation to remove those patients
-patient_old |> dplyr::filter(mv_duration < 1) |> nrow()
-patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
-patient_long_old = readRDS("consulting05-2025-mv/data/patient_long_full_dates.Rds")
+patient_old |>
+    dplyr::filter(mv_duration < 1) |>
+    nrow()
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
+patient_long_old <- readRDS("consulting05-2025-mv/data/patient_long_full_dates.Rds")
 # Patients with exactly the same date and time. These would cause the issue of instant transitions
-patient_long_old |> dplyr::summarise(.by = time, n = dplyr::n()) |> dplyr::filter(n > 1, time >= 1)
+patient_long_old |>
+    dplyr::summarise(.by = time, n = dplyr::n()) |>
+    dplyr::filter(n > 1, time >= 1)
 
 
-#### 
+####
 # Model Comparison
 ####
-mdl = readRDS("consulting05-2025-mv/results/TensorMVdurationTime/DEFAULT.Rds")
+mdl <- readRDS("consulting05-2025-mv/results/TensorMVdurationTime/DEFAULT.Rds")
 mdl$aic
-plt = pammtools::gg_tensor(mdl)
+plt <- pammtools::gg_tensor(mdl)
 print(plt)
 
-test = readRDS("consulting05-2025-mv/results/TimeVaryingMVdurationCoef/DEFAULT.Rds")
+test <- readRDS("consulting05-2025-mv/results/TimeVaryingMVdurationCoef/DEFAULT.Rds")
 test$aic
 
 ####################################
-# Bayesian Model 
+# Bayesian Model
 ####################################
 # Load libraries and functions
 library(survival)
@@ -42,26 +46,26 @@ library(ggplot2)
 source("consulting05-2025-mv/code/models/function.R")
 
 # Variables
-draw_subsample = FALSE
-n_subsample = 100
-model_filename = "consulting05-2025-mv/code/models/dumps/bayes.Rds"
+draw_subsample <- FALSE
+n_subsample <- 100
+model_filename <- "consulting05-2025-mv/code/models/dumps/bayes.Rds"
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
-patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds")
-patient_transitions = create_model_df(
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
+patient_transitions <- create_model_df(
     patient_long,
     rename_mapping = list(
-            "study_id" = "id", 
-            "state" = "from",
-            "next_state" = "to"
-        )
-    ) |> 
+        "study_id" = "id",
+        "state" = "from",
+        "next_state" = "to"
+    )
+) |>
     dplyr::mutate(
         transition = dplyr::if_else(grepl("censored", transition), "cens", transition)
     )
 
-# Use pammtools to add counterfactual transitions for every id 
-patient_transitions = patient_transitions |>     
+# Use pammtools to add counterfactual transitions for every id
+patient_transitions <- patient_transitions |>
     pammtools::add_counterfactual_transitions(
         from_col = "from",
         to_col = "to",
@@ -71,101 +75,97 @@ patient_transitions = patient_transitions |>
 # Internally, the package uses numbers for transitions, not the factor levels
 ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
 # Thus, map factors to integers
-states = sort(unique(c(patient_transitions$from, patient_transitions$to)))
-state_id = setNames(seq_along(states), states)
-state_id_inv <- setNames(names(state_id), state_id) 
+states <- sort(unique(c(patient_transitions$from, patient_transitions$to)))
+state_id <- setNames(seq_along(states), states)
+state_id_inv <- setNames(names(state_id), state_id)
 ### --- TODO: Mit anderen die Zahlen klären
-patient_transitions = patient_transitions |> 
+patient_transitions <- patient_transitions |>
     tidyr::separate(transition, into = c("from_lab", "to_lab"), sep = "->", remove = FALSE) |>
     dplyr::mutate(
         transition_label = transition,
         from = state_id[from_lab],
-        to   = state_id[to_lab],
+        to = state_id[to_lab],
         transition = paste(from, to, sep = "->")
-    ) 
+    )
 
 # TODO: For now, use subsample; remove later
-if (draw_subsample){
-    sample_ids = sample(unique(patient_transitions$id), n_subsample)
-    patient_transitions = patient_transitions |> dplyr::filter(id %in% sample_ids)
+if (draw_subsample) {
+    sample_ids <- sample(unique(patient_transitions$id), n_subsample)
+    patient_transitions <- patient_transitions |> dplyr::filter(id %in% sample_ids)
 }
 
-ped = pammtools::as_ped(
+ped <- pammtools::as_ped(
     data = patient_transitions,
-    formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration + icu_id,  # + RANDOM EFFECT (FRAILTY)
+    formula = Surv(tstart, tstop, status) ~ nutrition_route + n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + completed_mv_duration + icu_id, # + RANDOM EFFECT (FRAILTY)
     transition = "transition",
     id = "id",
     cut = seq(from = 0, to = 60, by = 1)
-) 
-ped$transition = factor(ped$transition, levels = unique(ped$transition))
+)
+ped$transition <- factor(ped$transition, levels = unique(ped$transition))
 
 # Fit Bayesian model
 # install.packages("brms")
-# For now, keep the model super simple and use subset of data 
-bam = 
-
-
-
-
-n_iters = 5000
-n_cores = 4
-n_chains = 4
+# For now, keep the model super simple and use subset of data
+bam <-
+    n_iters <- 5000
+n_cores <- 4
+n_chains <- 4
 # See: https://cran.r-project.org/web/packages/brms/refman/brms.html#brm
-mdl = brms::brm(
-        formula = ped_status ~ s(tend, by = transition, bs = "cr") + # bs = "tp" vs. bs = "cr"? Seems to be data set size related. See: Wood - GAMs p. 219
-                                transition +  
-                                # Time varying variables
-                                n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration +   # Numerical
-                                # Time constant variables
-                                nutrition_route + year + primary_diagnosis + admission_type + sex +                             # Factor / Categorical
-                                s(apache_score) + s(age) + s(bmi) +                                                                      # Numerical
-                                # Random ICU Effect (frailty)
-                                s(icu_id, bs = "re"),  
-        # discrete = TRUE, # ADDED: Not in fitted model
-        family = brms::bernoulli(link = "logit"),
-        chains = n_chains,
-        iter = getOption("brms.iter", n_iters),
-        cores = getOption("brms.cores", n_cores),
-        # control = list(adapt_delta = 0.9), # TODO: Check again what this does
-        data = ped
+mdl <- brms::brm(
+    formula = ped_status ~ s(tend, by = transition, bs = "cr") + # bs = "tp" vs. bs = "cr"? Seems to be data set size related. See: Wood - GAMs p. 219
+        transition +
+        # Time varying variables
+        n_days_low_protein_tv + n_days_low_calories_tv + n_days_propofol_tv + completed_mv_duration + # Numerical
+        # Time constant variables
+        nutrition_route + year + primary_diagnosis + admission_type + sex + # Factor / Categorical
+        s(apache_score) + s(age) + s(bmi) + # Numerical
+        # Random ICU Effect (frailty)
+        s(icu_id, bs = "re"),
+    # discrete = TRUE, # ADDED: Not in fitted model
+    family = brms::bernoulli(link = "logit"),
+    chains = n_chains,
+    iter = getOption("brms.iter", n_iters),
+    cores = getOption("brms.cores", n_cores),
+    # control = list(adapt_delta = 0.9), # TODO: Check again what this does
+    data = ped
 )
 saveRDS(mdl, file = model_filename)
-mdl = readRDS(file = model_filename)
+mdl <- readRDS(file = model_filename)
 
 # Reduce transitions to only contain transitions into new state
-observed_transitions = unique(ped$transition)
-transition_str_len = unique(nchar(as.character(observed_transitions)))
-transitions_to_new_state = observed_transitions[!substr(observed_transitions, 1, 1) == substr(observed_transitions, transition_str_len, transition_str_len)]
-ref_year = 2013
-ref_diagnosis = "sepsis"
-ref_icu_id = 110
-ndf = pammtools::make_newdata(
-        ped, 
-        tend = unique(ped$tend), 
-        transition = transitions_to_new_state,
-        nutrition_route = unique(ped$nutrition_route),
-        n_days_low_protein_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
-        n_days_low_calories_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T), 
-        n_days_propofol_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
-        year = ref_year,
-        icu_id = ref_icu_id, 
-        apache_score = mean(apache_score, na.rm = T),
-        primary_diagnosis = ref_diagnosis,
-        admission_type = unique(ped$admission_type),
-        bmi = mean(ped$bmi),
-        completed_mv_duration = mean(completed_mv_duration), 
-        age = mean(ped$age),
-        sex = unique(ped$sex) 
-    ) 
+observed_transitions <- unique(ped$transition)
+transition_str_len <- unique(nchar(as.character(observed_transitions)))
+transitions_to_new_state <- observed_transitions[!substr(observed_transitions, 1, 1) == substr(observed_transitions, transition_str_len, transition_str_len)]
+ref_year <- 2013
+ref_diagnosis <- "sepsis"
+ref_icu_id <- 110
+ndf <- pammtools::make_newdata(
+    ped,
+    tend = unique(ped$tend),
+    transition = transitions_to_new_state,
+    nutrition_route = unique(ped$nutrition_route),
+    n_days_low_protein_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+    n_days_low_calories_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+    n_days_propofol_tv = quantile(ped$n_days_low_protein_tv, prob = 0.5, na.rm = T),
+    year = ref_year,
+    icu_id = ref_icu_id,
+    apache_score = mean(apache_score, na.rm = T),
+    primary_diagnosis = ref_diagnosis,
+    admission_type = unique(ped$admission_type),
+    bmi = mean(ped$bmi),
+    completed_mv_duration = mean(completed_mv_duration),
+    age = mean(ped$age),
+    sex = unique(ped$sex)
+)
 
-ndf$pred = exp(
+ndf$pred <- exp(
     colMeans(brms::posterior_linpred(mdl, newdata = ndf, ndraws = 10))
 )
 
-ndf |> 
-    ggplot(aes(x = tend, y = pred, color = admission_type, linetype = nutrition_route)) + 
-    geom_line() + 
-    facet_grid(sex~transition)
+ndf |>
+    ggplot(aes(x = tend, y = pred, color = admission_type, linetype = nutrition_route)) +
+    geom_line() +
+    facet_grid(sex ~ transition)
 
 
 
@@ -202,14 +202,14 @@ ndf |>
 #   e.g. after icu discharge, a patient might still die or leave the hospital eventually
 #   For death in icu, this is easier because no other events will follow
 # TODO: Somehow put this into the patient_long creation. Not sure how, yet...
-absorbing_states = c("icu_discharge", "death")
-# reduced_patient_long = patient_long |> 
-#     dplyr::group_by(study_id) |> 
+absorbing_states <- c("icu_discharge", "death")
+# reduced_patient_long = patient_long |>
+#     dplyr::group_by(study_id) |>
 #     # Create index after which no more events are considered as the absorbing event took place
 #     dplyr::mutate(
 #         index = dplyr::row_number(),
 #         absorbing_index = get_absorbing_index(event_type, absorbing_states)
-#     ) |> 
+#     ) |>
 #     # Remove all rows that have the same event time as the absorbing states BUT are non-absorbing states
 #     dplyr::filter(
 #         # 1) Deal with instant transitions:
@@ -220,14 +220,14 @@ absorbing_states = c("icu_discharge", "death")
 #         index <= absorbing_index,
 #         # 3) Remove hospital_admission:
 #         event_type != "hospital_admission"
-#     ) |> 
-#     dplyr::ungroup() |> 
+#     ) |>
+#     dplyr::ungroup() |>
 #     dplyr::select(-c(index, absorbing_index))
-reduced_patient_long = create_model_df(patient_long)
+reduced_patient_long <- create_model_df(patient_long)
 
 # NOTE: icu_admission and mv_discontinued represent both the same state: icu without mv
 reduced_patient_long$event_type |> unique()
-state_mapping = list(
+state_mapping <- list(
     "icu_admission" = "icu_no_mv",
     "mv_start" = "icu_with_mv",
     "mv_discontinued" = "icu_no_mv",
@@ -236,10 +236,10 @@ state_mapping = list(
 )
 
 
-patient_transitions = reduced_patient_long |> 
-    dplyr::group_by(study_id) |> 
+patient_transitions <- reduced_patient_long |>
+    dplyr::group_by(study_id) |>
     dplyr::mutate(
-        tstart = time, 
+        tstart = time,
         tstop = dplyr::lead(time),
         # state = dplyr::case_when(
         #     event_type == "icu_admission" ~ "icu_no_mv",
@@ -247,116 +247,123 @@ patient_transitions = reduced_patient_long |>
         #     event_type == "mv_discontinued" ~ "icu_no_mv",
         #     TRUE ~ event_type
         # ),
-        state = get_state(event_type),# state_mapping[event_type][[1]],
+        state = get_state(event_type), # state_mapping[event_type][[1]],
         next_state = dplyr::lead(state),
         transition = paste0(state, " -> ", next_state)
-    ) |> 
+    ) |>
     dplyr::filter(
-        # Using lead() produced two NAs. We can drop this row containing because there is no more transition after 
+        # Using lead() produced two NAs. We can drop this row containing because there is no more transition after
         !is.na(tstop), # Removing NAs due to lead()
-    ) |> 
-    dplyr::select(study_id, tstart, tstop, state, next_state, transition, censored) |> 
-    dplyr::ungroup() 
+    ) |>
+    dplyr::select(study_id, tstart, tstop, state, next_state, transition, censored) |>
+    dplyr::ungroup()
 # Issue: There may be a transition without any time passing, e.g.:
 #    study_id   tstart tstop state         next_state    transition       censored
-#    <fct>       <dbl> <dbl> <chr>         <chr>         <chr>            <lgl>   
-#  1 2007_10001   0     0    icu_no_mv     icu_with_mv   icu_no_mv -> ic… FALSE   
-#  2 2007_10001   0     9.00 icu_with_mv   icu_no_mv     icu_with_mv -> … FALSE   
-#  3 2007_10001   9.00 17.2  icu_no_mv     icu_discharge icu_no_mv -> ic… FALSE   
-# Ratio of cases affected by this: 
-patient_transitions |> 
-    dplyr::filter(tstart == tstop) |> 
-    dplyr::summarise(.by = study_id) |> 
-    nrow() / 
-    patient_transitions |> 
-    dplyr::summarise(.by = study_id) |> 
-    nrow() 
+#    <fct>       <dbl> <dbl> <chr>         <chr>         <chr>            <lgl>
+#  1 2007_10001   0     0    icu_no_mv     icu_with_mv   icu_no_mv -> ic… FALSE
+#  2 2007_10001   0     9.00 icu_with_mv   icu_no_mv     icu_with_mv -> … FALSE
+#  3 2007_10001   9.00 17.2  icu_no_mv     icu_discharge icu_no_mv -> ic… FALSE
+# Ratio of cases affected by this:
+patient_transitions |>
+    dplyr::filter(tstart == tstop) |>
+    dplyr::summarise(.by = study_id) |>
+    nrow() /
+    patient_transitions |>
+        dplyr::summarise(.by = study_id) |>
+        nrow()
 # Solution:
 # 1) Instant transitions at t = 0:
 #       Logically, the data are read in such that icu_admission is always first
 #       Thus, if instantaneous transition, then the icu_admission at t = 0 can be removed as it is "redundant"
 # 2) Instan transitions at time of death / icu_discharge
 #       The data contains cases where discontinued of mv and death / discharge are at the same time
-#       In this cases, the mv_discontinued state is removed already in the patient_long data set. 
+#       In this cases, the mv_discontinued state is removed already in the patient_long data set.
 #       This implies that these patient go from being MV'd to death / discharge immedeatly --> @Wolfgang: Sollte nicht möglich sein
-#       An example study_id is: 2007_10316: 
+#       An example study_id is: 2007_10316:
 #           mv_discontinued and icu_discharge at the same time (AND hospital discharge?? wtf)
-patient_transitions = patient_transitions |> 
+patient_transitions <- patient_transitions |>
     dplyr::filter(
         !(tstart == 0 & tstop == 0) # Removed rendundancy at t = 0
     )
 # Check if there is any next_state that does match the coming state
-patient_transitions |> 
-    dplyr::group_by(study_id) |> 
+patient_transitions |>
+    dplyr::group_by(study_id) |>
     dplyr::filter(next_state != dplyr::lead(state))
 
-states = state_mapping |> unlist() |> unique()
-transition_matrix = matrix(
-    FALSE, 
-    length(states), length(states), 
+states <- state_mapping |>
+    unlist() |>
+    unique()
+transition_matrix <- matrix(
+    FALSE,
+    length(states), length(states),
     dimnames = list(states, states)
 )
 # icu_discharge and death are absorbing
-# can transition from no_mv to anywhere 
-transition_matrix["icu_no_mv", 2:length(states)] = TRUE
+# can transition from no_mv to anywhere
+transition_matrix["icu_no_mv", 2:length(states)] <- TRUE
 # with_mv to no_mv or to death
-transition_matrix["icu_with_mv", c("icu_no_mv", "death")] = TRUE
+transition_matrix["icu_with_mv", c("icu_no_mv", "death")] <- TRUE
 # TODO: This should not be allowed, but is contained in data: Transition icu_with_mv -> icu_discharge
-transition_matrix["icu_with_mv", "icu_discharge"] = TRUE
+transition_matrix["icu_with_mv", "icu_discharge"] <- TRUE
 transition_matrix
 
 
 # Some subjects have a wrong time within their journey. Thus, the event times go crazy. Filter these for now...
 # TODO: Specify this for load_data function
-issues = patient_transitions |> dplyr::filter(tstop > 60, !censored)
-patient_transitions |> 
-    dplyr::filter(study_id %in% issues$study_id) |> 
+issues <- patient_transitions |> dplyr::filter(tstop > 60, !censored)
+patient_transitions |>
+    dplyr::filter(study_id %in% issues$study_id) |>
     print(n = 20)
-patient |> dplyr::filter(study_id %in% issues$study_id) |> dplyr::select(study_id, icu_admission_date, mv_discontinued_date, icu_discharge_date, death_date, icu_days, end_of_obs_event, censored)
-patient_transitions |> dplyr::filter(study_id %in% issues$study_id) |> print(n = 100)
+patient |>
+    dplyr::filter(study_id %in% issues$study_id) |>
+    dplyr::select(study_id, icu_admission_date, mv_discontinued_date, icu_discharge_date, death_date, icu_days, end_of_obs_event, censored)
+patient_transitions |>
+    dplyr::filter(study_id %in% issues$study_id) |>
+    print(n = 100)
 
-patient_transitions = patient_transitions |> dplyr::filter(!study_id %in% issues$study_id)
+patient_transitions <- patient_transitions |> dplyr::filter(!study_id %in% issues$study_id)
 
 
 # Finally, if patient is censored, their last transitions must be to censorship as it is exptected by mva
 patient_transitions |> dplyr::filter(censored)
 # Remove rows with tstart > 60. These are not relevant bc censored
-rows_to_remove_due_to_censoring = patient_transitions |> dplyr::filter(tstart > 60)
-patient_transitions = patient_transitions |> dplyr::anti_join(rows_to_remove_due_to_censoring) 
+rows_to_remove_due_to_censoring <- patient_transitions |> dplyr::filter(tstart > 60)
+patient_transitions <- patient_transitions |> dplyr::anti_join(rows_to_remove_due_to_censoring)
 
-df_mvna = patient_transitions |> 
+df_mvna <- patient_transitions |>
     dplyr::mutate(
         id = study_id,
         entry = tstart,
-        exit = tstop, 
+        exit = tstop,
         from = as.factor(state),
         to = as.factor(dplyr::if_else(tstop <= 60, next_state, "cens"))
-    ) |> 
+    ) |>
     dplyr::select(id, entry, exit, from, to)
-# Issue: There are some people where entry > exit 
+# Issue: There are some people where entry > exit
 #   This does not make any sense... Filter them out for now
 #   TODO: Check why that is the case. Measurement Error?; Should put this into load_data function, too. Also as a check
-entry_gt_exit_ids = df_mvna |> 
-    dplyr::filter(entry > exit) 
-df_mvna = df_mvna |> dplyr::filter(!id %in% entry_gt_exit_ids$id)
+entry_gt_exit_ids <- df_mvna |>
+    dplyr::filter(entry > exit)
+df_mvna <- df_mvna |> dplyr::filter(!id %in% entry_gt_exit_ids$id)
 
 # Remaining data:
-df_mvna |> 
+df_mvna |>
     dplyr::summarise(
         .by = id,
-    ) |> nrow()
+    ) |>
+    nrow()
 # Nelson Aalen Model:
-nelaal = mvna::mvna(
-    data = df_mvna, 
-    state.names = states, 
-    tra = transition_matrix, 
+nelaal <- mvna::mvna(
+    data = df_mvna,
+    state.names = states,
+    tra = transition_matrix,
     cens.name = "cens"
 )
 plot(nelaal)
 lattice::xyplot(nelaal)
 
 # Aalen-Johansen Estimator:
-aj = etm::etm(df_mvna, states, transition_matrix, "cens", s = 0)
+aj <- etm::etm(df_mvna, states, transition_matrix, "cens", s = 0)
 plot(aj)
 lattice::xyplot(aj)
 
@@ -370,10 +377,10 @@ lattice::xyplot(aj)
 ############ Presentation setup
 source("consulting05-2025-mv/code/models/function.R")
 
-patient_long = readRDS("consulting05-2025-mv/data/patient_long.Rds") 
-ped = create_ped_data(patient_long, draw_subsample = FALSE)
-ped = ped |> 
-    # Categorical: 
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
+ped <- create_ped_data(patient_long, draw_subsample = FALSE)
+ped <- ped |>
+    # Categorical:
     dplyr::mutate(
         n_days_low_protein_after_day4 = after_day4_indicator * n_days_low_protein_tv,
         n_days_low_calories_after_day4 = after_day4_indicator * n_days_low_calories_tv,
@@ -386,7 +393,7 @@ ped = ped |>
         year_2011 = dplyr::if_else(year == 2011, 1, 0),
         year_2013 = dplyr::if_else(year == 2013, 1, 0),
         year_2014 = dplyr::if_else(year == 2014, 1, 0),
-        # Primary diagnosis: respiratory(reference), sepsis, cardio-vascular, neurologic, metabolic, gastrointestinal, missing, orthopedic/trauma, renal  
+        # Primary diagnosis: respiratory(reference), sepsis, cardio-vascular, neurologic, metabolic, gastrointestinal, missing, orthopedic/trauma, renal
         primary_diagnosis_sepsis = dplyr::if_else(primary_diagnosis == "sepsis", 1, 0),
         primary_diagnosis_cardio_vascular = dplyr::if_else(primary_diagnosis == "cardio-vascular", 1, 0),
         primary_diagnosis_neurologic = dplyr::if_else(primary_diagnosis == "neurologic", 1, 0),
@@ -397,45 +404,42 @@ ped = ped |>
         primary_diagnosis_renal = dplyr::if_else(primary_diagnosis == "renal", 1, 0),
         # Admission type: surgical elective, medical, surgical emergency (reference)
         admission_type_medical = dplyr::if_else(admission_type == "medical", 1, 0),
-        admission_type_elective = dplyr::if_else(admission_type == "surgical elective", 1, 0),           
-        # Sex: male (reference), female 
+        admission_type_elective = dplyr::if_else(admission_type == "surgical elective", 1, 0),
+        # Sex: male (reference), female
         sex_female = dplyr::if_else(sex == "female", 1, 0),
-        transition_starts_from_mv_no = dplyr::if_else(grepl("5->", transition), 1, 0)  # Transition numbers are based on the order of the levels of the transition factor
+        transition_starts_from_mv_no = dplyr::if_else(grepl("5->", transition), 1, 0) # Transition numbers are based on the order of the levels of the transition factor
     )
 
-mdl_path = "consulting05-2025-mv/results/"
+mdl_path <- "consulting05-2025-mv/results/"
 
 # Smooth terms for time-constant numerical variables
-smooth_numericals = readRDS(paste0(mdl_path, "SmoothNumericalByTransition/smoothTimeConstNumericals.Rds"))
+smooth_numericals <- readRDS(paste0(mdl_path, "SmoothNumericalByTransition/smoothTimeConstNumericals.Rds"))
 summary(smooth_numericals)
 pammtools::gg_smooth(ped, smooth_numericals, "completed_mv_duration")
 
 # Coefficient of mvduration allowed to vary over time
-time_varying_mvduration = readRDS(paste0(mdl_path, "TimeVaryingMVdurationCoef/DEFAULT.Rds"))
+time_varying_mvduration <- readRDS(paste0(mdl_path, "TimeVaryingMVdurationCoef/DEFAULT.Rds"))
 summary(time_varying_mvduration)
 
 # Tensor product smooth of mvduration and time
-tensor_mvduration_time = readRDS(paste0(mdl_path, "TensorMVdurationTime/DEFAULT.Rds"))
+tensor_mvduration_time <- readRDS(paste0(mdl_path, "TensorMVdurationTime/DEFAULT.Rds"))
 summary(tensor_mvduration_time)
 
 
 
 # model selection for time varying 4 days
-mdl_path = "consulting05-2025-mv/results/n_days_model_comparison/"
+mdl_path <- "consulting05-2025-mv/results/n_days_model_comparison/"
 
-all_in_one = readRDS(paste0(mdl_path, "all_in_one_variable/", "discrete_time_model.Rds"))
+all_in_one <- readRDS(paste0(mdl_path, "all_in_one_variable/", "discrete_time_model.Rds"))
 all_in_one$aic
 
 
-after_only = readRDS(paste0(mdl_path, "only_time_const_after4/", "discrete_time_model.Rds"))
+after_only <- readRDS(paste0(mdl_path, "only_time_const_after4/", "discrete_time_model.Rds"))
 after_only$aic
 
-before_only = readRDS(paste0(mdl_path, "only_time_varying_first4/", "discrete_time_model.Rds"))
+before_only <- readRDS(paste0(mdl_path, "only_time_varying_first4/", "discrete_time_model.Rds"))
 before_only$aic
 
-separate_vars = readRDS(paste0(mdl_path, "separate_variables/", "discrete_time_model.Rds"))
+separate_vars <- readRDS(paste0(mdl_path, "separate_variables/", "discrete_time_model.Rds"))
 summary(separate_vars)
 separate_vars$aic
-
-
-
