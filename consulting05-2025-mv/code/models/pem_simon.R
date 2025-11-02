@@ -344,17 +344,25 @@ stepwise_bam_both_groups <- function(base_model,
     if (verbose) cat("Initial AIC:", current_aic, "\n")
 
     remaining_addons <- as.character(addons)
-    history <- data.frame(step = 0, action = NA_character_,
-                          term = NA_character_, AIC = current_aic,
-                          stringsAsFactors = FALSE)
+
+    history <- data.frame(
+        step = 0,
+        action = NA_character_,
+        term = NA_character_,
+        AIC = current_aic,
+        added_terms = I(list(character(0))),
+        removed_terms = I(list(character(0))),
+        stringsAsFactors = FALSE
+    )
 
     improved <- TRUE
     step_no <- 0
 
-    # helper: find overlapping group components in current model
+    normalize <- function(x) gsub("\\s+", "", x)
+
+    ## ---------------- GROUP OVERLAP ----------------
     group_overlap <- function(candidate, current_terms, groups) {
         if (is.null(groups)) return(character(0))
-        overlapping <- character(0)
 
         # Find which group the candidate belongs to
         candidate_group <- NULL
@@ -366,15 +374,15 @@ stepwise_bam_both_groups <- function(base_model,
         }
         if (is.null(candidate_group)) return(character(0))
 
-        # Normalize whitespace in current_terms and group members
-        norm_current <- gsub("\\s+", "", current_terms)
-        norm_group <- gsub("\\s+", "", candidate_group)
+        atomic_members <- unlist(lapply(candidate_group, function(x) unlist(strsplit(x, "\\+"))))
+        atomic_members <- trimws(atomic_members)
+        norm_atomic <- normalize(atomic_members)
 
-        # Return the actual terms from current_terms that match any group member
-        hits <- norm_current %in% norm_group
-        overlapping <- current_terms[hits]
+        norm_current <- normalize(current_terms)
+        hit <- which(norm_current %in% norm_atomic)
+        if (!length(hit)) return(character(0))
 
-        overlapping
+        unique(current_terms[hit])
     }
 
     while (improved) {
@@ -383,20 +391,32 @@ stepwise_bam_both_groups <- function(base_model,
         cand_aics <- numeric()
         actions <- character()
         terms <- character()
+        addlists <- list()
+        removelists <- list()
 
-        # -------------------- FORWARD STEP --------------------
+        current_terms_atomic <- attr(terms.formula(current_formula), "term.labels")
+        norm_current_terms <- normalize(current_terms_atomic)
+
+        ## ---------------- FORWARD ----------------
         if (direction %in% c("forward", "both") && length(remaining_addons) > 0) {
             if (verbose) cat("\n=== Forward step ===\n")
-            current_terms <- attr(terms.formula(current_formula), "term.labels")
 
             for (addon in remaining_addons) {
-                # swap any overlapping group components
-                to_remove <- group_overlap(addon, current_terms, groups)
-                formula_str <- paste(". ~ . +", addon)
+                if (normalize(addon) %in% norm_current_terms) {
+                    if (verbose) cat("Skipping", addon, " - already present\n")
+                    next
+                }
+
+                to_remove <- group_overlap(addon, current_terms_atomic, groups)
+
                 if (length(to_remove) > 0) {
-                    formula_str <- paste(". ~ . +", addon, "-",
-                                         paste(to_remove, collapse = "-"))
-                    if (verbose) cat("Forward swap:", addon, "removing", paste(to_remove, collapse=", "), "\n")
+                    removal_part <- paste("-", to_remove, collapse = " ")
+                    formula_str <- paste(". ~ . +", addon, removal_part)
+                    if (verbose) {
+                        cat("Forward swap:", addon, "removing", paste(to_remove, collapse = ", "), "\n")
+                    }
+                } else {
+                    formula_str <- paste(". ~ . +", addon)
                 }
 
                 new_formula <- try(update(current_formula, formula_str), silent = TRUE)
@@ -419,22 +439,24 @@ stepwise_bam_both_groups <- function(base_model,
                     cand_aics <- c(cand_aics, this_aic)
                     actions <- c(actions, "add")
                     terms <- c(terms, addon)
+                    addlists <- c(addlists, list(addon))
+                    removelists <- c(removelists, list(to_remove))
                 }
             }
         }
 
-        # -------------------- BACKWARD STEP --------------------
+        ## ---------------- BACKWARD ----------------
         if (direction %in% c("backward", "both")) {
-            current_terms <- attr(terms.formula(current_formula), "term.labels")
             if (verbose) cat("\n=== Backward step ===\n")
-            # If lower_model given, get lower terms (never remove below that)
+
             lower_terms <- if (!is.null(lower_model))
                 attr(terms.formula(formula(lower_model)), "term.labels") else character(0)
-            
-            removable <- setdiff(current_terms, lower_terms)
+
+            removable <- setdiff(current_terms_atomic, lower_terms)
 
             if (length(removable) > 0) {
                 for (term in removable) {
+
                     new_formula <- try(update(current_formula, paste(". ~ . -", term)), silent = TRUE)
                     if (verbose) cat("Try removing", term, "->", deparse(new_formula), "\n")
                     if (inherits(new_formula, "try-error")) {
@@ -455,6 +477,8 @@ stepwise_bam_both_groups <- function(base_model,
                         cand_aics <- c(cand_aics, this_aic)
                         actions <- c(actions, "remove")
                         terms <- c(terms, term)
+                        addlists <- c(addlists, list(character(0)))
+                        removelists <- c(removelists, list(term))
                     }
                 }
             } else {
@@ -462,46 +486,49 @@ stepwise_bam_both_groups <- function(base_model,
             }
         }
 
-        # -------------------- Evaluate candidates --------------------
+        ## ---------------- SELECT BEST ----------------
         if (length(cand_aics) == 0) {
             if (verbose) cat("No candidate terms could be fitted. Stopping.\n")
             break
         }
 
         best_idx <- which.min(cand_aics)
+        best_model <- candidates[[best_idx]]
         best_action <- actions[best_idx]
         best_term <- terms[best_idx]
-        best_model <- candidates[[best_idx]]
         best_aic <- cand_aics[best_idx]
+
+        added_terms <- addlists[[best_idx]]
+        removed_terms <- removelists[[best_idx]]
+
         delta_aic <- current_aic - best_aic
 
-        if (verbose) cat(sprintf("\nBest move (step %d): %s %s | AIC = %.6f | ΔAIC = %.6f\n",
-                                 step_no, best_action, best_term, best_aic, delta_aic))
+        if (verbose) cat(sprintf("\nBest move (step %d): %s %s | AIC = %.6f | ΔAIC = %.6f\n", step_no, best_action, best_term, best_aic, delta_aic))
 
-        # -------------------- Apply step if meaningful improvement --------------------
+        ## ---------------- APPLY IF IMPROVED ----------------
         if (delta_aic > epsilon) {
             current_model <- best_model
             current_formula <- formula(current_model)
             current_aic <- best_aic
 
-            if (best_action == "add") {
+            if (best_action == "add")
                 remaining_addons <- setdiff(remaining_addons, best_term)
-            } else if (best_action == "remove") {
+            if (best_action == "remove")
                 remaining_addons <- union(remaining_addons, best_term)
-            }
 
             history <- rbind(history, data.frame(
                 step = step_no,
                 action = best_action,
                 term = best_term,
                 AIC = current_aic,
+                added_terms = I(list(added_terms)),
+                removed_terms = I(list(removed_terms)),
                 stringsAsFactors = FALSE
             ))
 
-            if (verbose) cat("  ->", toupper(best_action), best_term,
-                             "| New AIC:", current_aic, "\n")
+            if (verbose) cat("  ->", toupper(best_action), best_term, "| New AIC:", current_aic, "\n")
         } else {
-            if (verbose) cat("No meaningful AIC improvement (<= epsilon). Stopping.\n")
+            if (verbose) cat("No improvement. Stopping.\n")
             improved <- FALSE
         }
     }
