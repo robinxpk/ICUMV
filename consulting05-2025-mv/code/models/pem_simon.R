@@ -108,7 +108,7 @@ stepwise_bam_forward <- function(base_model, addons, data,
             }
 
             # try fitting
-            fit <- try(mgcv::bam(formula = new_formula, data = data, ...), silent = TRUE)
+            fit <- try(mgcv::bam(formula = new_formula, data = data, discrete = TRUE, family = binomial(), method = "fREML"), silent = TRUE)
             if (inherits(fit, "try-error")) {
                 cand_aics[i] <- NA
                 candidates[[i]] <- NULL
@@ -215,7 +215,7 @@ stepwise_bam_both <- function(base_model,
                     next
                 }
 
-                fit <- try(mgcv::bam(formula = new_formula, data = data, ...), silent = TRUE)
+                fit <- try(mgcv::bam(formula = new_formula, data = data, discrete = TRUE, family = binomial(), method = "fREML"), silent = TRUE)
                 if (inherits(fit, "try-error")) {
                     if (verbose) print("Could not fit")
                     next
@@ -250,8 +250,7 @@ stepwise_bam_both <- function(base_model,
                         next
                     }
 
-                    fit <- try(mgcv::bam(formula = new_formula, data = data, ...),
-                        silent = TRUE)
+                    fit <- try(mgcv::bam(formula = new_formula, data = data, discrete = TRUE, family = binomial(), method = "fREML"), silent = TRUE)
                     if (inherits(fit, "try-error")) {
                         if (verbose) print("Could not fit")
                         next
@@ -318,87 +317,226 @@ stepwise_bam_both <- function(base_model,
     return(current_model)
 }
 
+stepwise_bam_both_groups <- function(base_model,
+                              addons,
+                              data,
+                              direction = c("forward", "backward", "both"),
+                              lower_model = NULL,
+                              groups = NULL,
+                              epsilon = 1e-3,
+                              verbose = TRUE,
+                              ...) {
+
+    direction <- match.arg(direction)
+
+    # --- Initial checks ---
+    if (!inherits(base_model, "gam") && !inherits(base_model, "bam")) {
+        stop("base_model must be a fitted mgcv::gam or mgcv::bam object")
+    }
+    if (!is.null(lower_model) &&
+        (!inherits(lower_model, "gam") && !inherits(lower_model, "bam"))) {
+        stop("lower_model must be a fitted mgcv::gam or mgcv::bam object")
+    }
+
+    current_model <- base_model
+    current_formula <- formula(current_model)
+    current_aic <- AIC(current_model)
+    if (verbose) cat("Initial AIC:", current_aic, "\n")
+
+    remaining_addons <- as.character(addons)
+    history <- data.frame(step = 0, action = NA_character_,
+                          term = NA_character_, AIC = current_aic,
+                          stringsAsFactors = FALSE)
+
+    improved <- TRUE
+    step_no <- 0
+
+    # helper: find overlapping group components in current model
+    group_overlap <- function(candidate, current_terms, groups) {
+        if (is.null(groups)) return(character(0))
+        overlapping <- character(0)
+
+        # Find which group the candidate belongs to
+        candidate_group <- NULL
+        for (grp in groups) {
+            if (candidate %in% grp) {
+                candidate_group <- grp
+                break
+            }
+        }
+        if (is.null(candidate_group)) return(character(0))
+
+        # Normalize whitespace in current_terms and group members
+        norm_current <- gsub("\\s+", "", current_terms)
+        norm_group <- gsub("\\s+", "", candidate_group)
+
+        # Return the actual terms from current_terms that match any group member
+        hits <- norm_current %in% norm_group
+        overlapping <- current_terms[hits]
+
+        overlapping
+    }
+
+    while (improved) {
+        step_no <- step_no + 1
+        candidates <- list()
+        cand_aics <- numeric()
+        actions <- character()
+        terms <- character()
+
+        # -------------------- FORWARD STEP --------------------
+        if (direction %in% c("forward", "both") && length(remaining_addons) > 0) {
+            if (verbose) cat("\n=== Forward step ===\n")
+            current_terms <- attr(terms.formula(current_formula), "term.labels")
+
+            for (addon in remaining_addons) {
+                # swap any overlapping group components
+                to_remove <- group_overlap(addon, current_terms, groups)
+                formula_str <- paste(". ~ . +", addon)
+                if (length(to_remove) > 0) {
+                    formula_str <- paste(". ~ . +", addon, "-",
+                                         paste(to_remove, collapse = "-"))
+                    if (verbose) cat("Forward swap:", addon, "removing", paste(to_remove, collapse=", "), "\n")
+                }
+
+                new_formula <- try(update(current_formula, formula_str), silent = TRUE)
+                if (verbose) cat("New formula", deparse(new_formula), "\n")
+                if (inherits(new_formula, "try-error")) {
+                    if (verbose) print("Formula update failed, skip")
+                    next
+                }
+
+                fit <- try(mgcv::bam(formula = new_formula, data = data,
+                                     discrete = TRUE, family = binomial(),
+                                     method = "fREML"), silent = TRUE)
+                if (inherits(fit, "try-error")) {
+                    if (verbose) print("Could not fit")
+                    next
+                } else {
+                    this_aic <- AIC(fit)
+                    if (verbose) cat("Addon", addon, "achieved AIC", this_aic, "with formula", deparse(new_formula), "\n")
+                    candidates <- c(candidates, list(fit))
+                    cand_aics <- c(cand_aics, this_aic)
+                    actions <- c(actions, "add")
+                    terms <- c(terms, addon)
+                }
+            }
+        }
+
+        # -------------------- BACKWARD STEP --------------------
+        if (direction %in% c("backward", "both")) {
+            current_terms <- attr(terms.formula(current_formula), "term.labels")
+            if (verbose) cat("\n=== Backward step ===\n")
+            # If lower_model given, get lower terms (never remove below that)
+            lower_terms <- if (!is.null(lower_model))
+                attr(terms.formula(formula(lower_model)), "term.labels") else character(0)
+            
+            removable <- setdiff(current_terms, lower_terms)
+
+            if (length(removable) > 0) {
+                for (term in removable) {
+                    new_formula <- try(update(current_formula, paste(". ~ . -", term)), silent = TRUE)
+                    if (verbose) cat("Try removing", term, "->", deparse(new_formula), "\n")
+                    if (inherits(new_formula, "try-error")) {
+                        if (verbose) print("Formula update failed, skip")
+                        next
+                    }
+
+                    fit <- try(mgcv::bam(formula = new_formula, data = data,
+                                         discrete = TRUE, family = binomial(),
+                                         method = "fREML"), silent = TRUE)
+                    if (inherits(fit, "try-error")) {
+                        if (verbose) print("Could not fit")
+                        next
+                    } else {
+                        this_aic <- AIC(fit)
+                        if (verbose) cat("Removal of", term, "achieved AIC", this_aic, "\n")
+                        candidates <- c(candidates, list(fit))
+                        cand_aics <- c(cand_aics, this_aic)
+                        actions <- c(actions, "remove")
+                        terms <- c(terms, term)
+                    }
+                }
+            } else {
+                if (verbose) cat("No removable terms (lower bound reached).\n")
+            }
+        }
+
+        # -------------------- Evaluate candidates --------------------
+        if (length(cand_aics) == 0) {
+            if (verbose) cat("No candidate terms could be fitted. Stopping.\n")
+            break
+        }
+
+        best_idx <- which.min(cand_aics)
+        best_action <- actions[best_idx]
+        best_term <- terms[best_idx]
+        best_model <- candidates[[best_idx]]
+        best_aic <- cand_aics[best_idx]
+        delta_aic <- current_aic - best_aic
+
+        if (verbose) cat(sprintf("\nBest move (step %d): %s %s | AIC = %.6f | ΔAIC = %.6f\n",
+                                 step_no, best_action, best_term, best_aic, delta_aic))
+
+        # -------------------- Apply step if meaningful improvement --------------------
+        if (delta_aic > epsilon) {
+            current_model <- best_model
+            current_formula <- formula(current_model)
+            current_aic <- best_aic
+
+            if (best_action == "add") {
+                remaining_addons <- setdiff(remaining_addons, best_term)
+            } else if (best_action == "remove") {
+                remaining_addons <- union(remaining_addons, best_term)
+            }
+
+            history <- rbind(history, data.frame(
+                step = step_no,
+                action = best_action,
+                term = best_term,
+                AIC = current_aic,
+                stringsAsFactors = FALSE
+            ))
+
+            if (verbose) cat("  ->", toupper(best_action), best_term,
+                             "| New AIC:", current_aic, "\n")
+        } else {
+            if (verbose) cat("No meaningful AIC improvement (<= epsilon). Stopping.\n")
+            improved <- FALSE
+        }
+    }
+
+    attr(current_model, "stepwise_history") <- history
+    return(current_model)
+}
+
 if (refit_model) {
-    model_step = stepwise_bam_both(
+    addon_groups = list(
+        # completed_mv_duration = c('completed_mv_duration', 's(completed_mv_duration, bs="cr")', 's(completed_mv_duration, by=transition, bs="cr")', 's(completed_mv_duration, by=tend, bs="cr")'),
+        # apache_score = c('apache_score', 's(apache_score, bs="cr")', 's(apache_score, by=transition, bs="cr")', 's(apache_score, by=tend, bs="cr")'),
+        # age = c('age', 's(age, bs="cr")', 's(age, by=transition, bs="cr")', 's(age, by=tend, bs="cr")', 's(age, bs="cr") + s(sex, bs="cr") + ti(age, sex)'),
+        #bmi = c('bmi', 's(bmi, bs="cr")', 's(bmi, by=transition, bs="cr")', 's(bmi, by=tend, bs="cr")', 's(bmi, bs="cr") + s(sex, bs="cr") + ti(bmi, sex)')
+        bmi = c('bmi', 's(bmi, bs="cr")', 's(bmi, bs="cr") + s(age, bs="cr") + ti(bmi, age, bs = "cr")')
+    )
+    model_step = stepwise_bam_both_groups(
         base_model = model2,
         addons = c(
-            'completed_mv_duration',
-            's(completed_mv_duration, bs="cr")',
-            's(completed_mv_duration, by=transition, bs="cr")',
-            's(completed_mv_duration, by=tend, bs="cr")',
-            's(tend, by=completed_mv_duration, bs="cr")',  # is this equivalent for the above?
-            's(tend, completed_mv_duration, by=transition)',
-            'te(tend, completed_mv_duration, by=transition)',  # is this equivalent for the above?
-
-            'n_days_oral_nutrition_d1_4',
-            's(n_days_oral_nutrition_d1_4, bs="cr")',
-            's(n_days_oral_nutrition_d1_4, by=transition, bs="cr")',
-            's(n_days_oral_nutrition_d1_4, by=tend, bs="cr")',
-            's(tend, by=n_days_oral_nutrition_d1_4, bs="cr")',  # is this equivalent for the above?
-            's(tend, n_days_oral_nutrition_d1_4, by=transition)',
-            'te(tend, n_days_oral_nutrition_d1_4, by=transition)',  # is this equivalent for the above?
-
-            'n_days_low_protein_intake_d1_4',
-            's(n_days_low_protein_intake_d1_4, bs="cr")',
-            's(n_days_low_protein_intake_d1_4, by=transition, bs="cr")',
-            's(n_days_low_protein_intake_d1_4, by=tend, bs="cr")',
-            's(tend, by=n_days_low_protein_intake_d1_4, bs="cr")',  # is this equivalent for the above?
-            's(tend, n_days_low_protein_intake_d1_4, by=transition)',
-            'te(tend, n_days_low_protein_intake_d1_4, by=transition)',  # is this equivalent for the above?
-
-            'n_days_low_calorie_intake_d1_4',
-            's(n_days_low_calorie_intake_d1_4, bs="cr")',
-            's(n_days_low_calorie_intake_d1_4, by=transition, bs="cr")',
-            's(n_days_low_calorie_intake_d1_4, by=tend, bs="cr")',
-            's(tend, by=n_days_low_calorie_intake_d1_4, bs="cr")',  # is this equivalent for the above?
-            's(tend, n_days_low_calorie_intake_d1_4, by=transition)',
-            'te(tend, n_days_low_calorie_intake_d1_4, by=transition)',  # is this equivalent for the above?
-
-            'n_days_propofol_d1_4',
-            's(n_days_propofol_d1_4, bs="cr")',
-            's(n_days_propofol_d1_4, by=transition, bs="cr")',
-            's(n_days_propofol_d1_4, by=tend, bs="cr")',
-            's(tend, by=n_days_propofol_d1_4, bs="cr")',  # is this equivalent for the above?
-            's(tend, n_days_propofol_d1_4, by=transition)',
-            'te(tend, n_days_propofol_d1_4, by=transition)',  # is this equivalent for the above?
-
-            'apache_score',
-            's(apache_score, bs="cr")',
-            's(apache_score, by=transition, bs="cr")',
-            's(apache_score, by=tend, bs="cr")',
-            's(tend, by=apache_score, bs="cr")',  # is this equivalent for the above?
-            's(tend, apache_score, by=transition)',
-            'te(tend, apache_score, by=transition)',  # is this equivalent for the above?
-
-            'age',
-            's(age, bs="cr")',
-            's(age, by=transition, bs="cr")',
-            's(age, by=tend, bs="cr")',
-            's(tend, by=age, bs="cr")',  # is this equivalent for the above?
-            's(tend, age, by=transition)',
-            'te(tend, age, by=transition)',  # is this equivalent for the above?
-
-            'bmi',
-            's(bmi, bs="cr")',
-            's(bmi, by=transition, bs="cr")',
-            's(bmi, by=tend, bs="cr")',
-            's(tend, by=bmi, bs="cr")',  # is this equivalent for the above?
-            's(tend, bmi, by=transition)',
-            'te(tend, bmi, by=transition)',  # is this equivalent for the above?
-
-            'year',
-            'year:transition',
-            'primary_diagnosis',
-            'primary_diagnosis:transition',
-            'admission_type',
-            'admission_type:transition',
+            unique(unname(unlist(addon_groups))),
+            # 'year',
+            # 'year:transition',
+            # 'primary_diagnosis',
+            # 'primary_diagnosis:transition',
+            # 'admission_type',
+            # 'admission_type:transition',
             'sex',
             'sex:transition'
         ),
         data = ped,
         direction = "both",
-        lower_model = model2
-    )
+        lower_model = model2,
+        groups = addon_groups,
+        epsilon = 1e-3,
+        verbose = TRUE)
     saveRDS(model_step, file = model_filename)
 }
 model_step = readRDS(file = model_filename)
