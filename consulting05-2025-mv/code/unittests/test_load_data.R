@@ -834,21 +834,121 @@ test_impute_possible_mvno_transition <- function() {
     # ... death --> Remove icu_discharge_date and treat as died on icu [65 cases]
     # study_id: 2007_10713
     # patient |> dplyr::filter(censored_type3, !instant_discharge) |> dplyr::filter(death_date == icu_discharge_date + 1)
-    # ... hospital_discharge --> Filter patient to not dealt with these transitions [42 cases]
+    # ... hospital_discharge --> these cases should be type3 censored with instant_transition == T [42 cases]
     # patient |> dplyr::filter(censored_type3, !instant_discharge) |> dplyr::filter(hospital_discharge_date == icu_discharge_date + 1)
     # study_id: 2007_3807
 
-    unittest_data_file_path <- "onsulting05-2025-mv/data/unittests/"
-    before_filepath <- paste0(unittest_data_file_path, "type3cens_vorher.csv")
-    after_filepath <- paste0(unittest_data_file_path, "type3cens_vorher.csv")
+    # TODO from function call: Patient dies on next day which would be icu_discharge_date due to imputation. For these patients, we drop icu_discharge_date and consider them having died DURING mv:yes TODO: Change this in unittest-file
+
+    unittest_data_file_path <- "consulting05-2025-mv/data/unittests/"
+    before_filepath <- paste0(unittest_data_file_path, "input_test_impute_mv_discontinued_date.csv")
+    after_filepath <- paste0(unittest_data_file_path, "output_test_impute_mv_discontinued_date.csv")
 
     patient <- read.csv2(before_filepath)
 
+    patient <- impute_possible_mvno_transition(patient)
+
+    true_patient <- read.csv2(after_filepath) |>
+        dplyr::rename_with(~ paste0("true_", .x), -study_id)
 
     patient |>
-        dplyr::filter(study_id == "2007_10716") |>
-        as.data.frame() |>
-        dplyr::select(study_id, icu_admission_date, mv_start_date, mv_discontinued_date, icu_discharge_date, hospital_discharge_date, death_date)
+        dplyr::left_join(
+            true_patient,
+            by = "study_id"
+        )
+
+    # Test if following variables have correct value after imputation:
+    # mv_discontinued_date
+    testthat::test_that(
+        "MV_DISCONTINUED_DATE correct",
+        {
+            testthat::expect_equal(patient$mv_discontinued_date, patient$true_mv_discontinued_date)
+        }
+    )
+    # icu_discharge_date
+    testthat::test_that(
+        "ICU_DISCHARGE_DATE correct",
+        {
+            testthat::expect_equal(patient$icu_discharge_date, patient$true_icu_discharge_date)
+        }
+    )
+    # end_of_obs_event
+    testthat::test_that(
+        "END_OF_OBS_EVENT correct",
+        {
+            testthat::expect_equal(patient$end_of_obs_event, patient$true_end_of_obs_event)
+        }
+    )
+    # end_of_icu_event
+    testthat::test_that(
+        "END_OF_ICU_EVENT correct",
+        {
+            testthat::expect_equal(patient$end_of_icu_event, patient$true_end_of_icu_event)
+        }
+    )
+    # censored
+    testthat::test_that(
+        "CENSORED correct",
+        {
+            testthat::expect_equal(patient$censored, patient$true_censored)
+        }
+    )
+    # censored_type1
+    testthat::test_that(
+        "CENSORED_TYPE1 correct",
+        {
+            testthat::expect_equal(patient$censored_type1, patient$true_censored_type1)
+        }
+    )
+    # censored_type3
+    testthat::test_that(
+        "CENSORED_TYPE3 correct",
+        {
+            testthat::expect_equal(patient$censored_type3, patient$true_censored_type3)
+        }
+    )
+    # icu_censored
+    testthat::test_that(
+        "ICU_CENSORED correct",
+        {
+            testthat::expect_equal(patient$icu_censored, patient$true_icu_censored)
+        }
+    )
+    # end_of_obs_date
+    testthat::test_that(
+        "END_OF_OBS_DATE correct",
+        {
+            testthat::expect_equal(patient$end_of_obs_date, patient$true_end_of_obs_date)
+        }
+    )
+    # end_of_icu_date
+    testthat::test_that(
+        "END_OF_ICU_DATE correct",
+        {
+            testthat::expect_equal(patient$end_of_icu_date, patient$true_end_of_icu_date)
+        }
+    )
+    # hospital_days
+    testthat::test_that(
+        "HOSPITAL_DAYS correct",
+        {
+            testthat::expect_equal(patient$hospital_days, patient$true_hospital_days)
+        }
+    )
+    # icu_days
+    testthat::test_that(
+        "ICU_DAYS correct",
+        {
+            testthat::expect_equal(patient$icu_days, patient$true_icu_days)
+        }
+    )
+    # mv_duration
+    testthat::test_that(
+        "MV_DURATION correct",
+        {
+            testthat::expect_equal(patient$mv_duration, patient$true_mv_duration)
+        }
+    )
 }
 
 

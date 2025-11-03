@@ -389,6 +389,7 @@ test_bias <- function() {
     # Check data adjustment to correct for potential palliative bias
     # If patient dies 2 days after mv_discontinued, consider these as died with mv
     # -- Here, mv_discontinued not due to improvement in clinical status
+    # Relevant cases: patient |> dplyr::filter(death_time <= mv_discontinued_time + 2)
 }
 
 

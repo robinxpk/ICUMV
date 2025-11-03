@@ -528,8 +528,11 @@ impute_possible_mvno_transition <- function(patient) {
     # This function imputes the date of mv_discontinued in case a patient has no mv_discontinued_date, but remains in the hospital
     # i.e. has no instant discharge and is thus not moved to another hospital or smth.
     # NOTE: This may cause instant transitions. Just filter these for the imputed cases..
-
-    # TODO: Check how I calculated duration and all that
+    # The relevant patient-subgroup is who is not discharged instantly, but has type3 censoring. Because, from previous step, these cases are type3 censored bc they were discharged without having a mv_discontinued_date
+    # Due to imputation, different cases may appear:
+    # - Common patient jounry in hospital (i.e. patient can die, be discharged alive, or live longer than 60+ in hospital --> censored_type1)
+    # - Patient dies on next day which would be icu_discharge_date due to imputation. For these patients, we drop icu_discharge_date and consider them having died DURING mv:yes TODO: Change this in unittest-file
+    # - Patient is discharged on next day. Then, he has instant_discharge == T --> type3 censoring due to instant discharge
     browser()
     type3_censored_patients <- patient |>
         dplyr::filter(censored_type3) |>
@@ -539,10 +542,15 @@ impute_possible_mvno_transition <- function(patient) {
     patient |>
         dplyr::filter(censored_type3, !instant_discharge)
 
-    dplyr::mutate(
-        hospital_days = difftime(hospital_discharge_date, icu_admission_date, units = "days"),
-        test_days = difftime(death_date, icu_admission_date, units = "days")
-    ) |>
+
+
+
+    patient |>
+        dplyr::filter(censored_type3, !instant_discharge) |>
+        dplyr::mutate(
+            hospital_days = difftime(hospital_discharge_date, icu_admission_date, units = "days"),
+            test_days = difftime(death_date, icu_admission_date, units = "days")
+        ) |>
         as.data.frame() |>
         dplyr::summarise(.by = c(hospital_days, test_days), n = dplyr::n()) |>
         dplyr::arrange(hospital_days, test_days)

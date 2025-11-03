@@ -249,13 +249,15 @@ load_data <- function(
     # Create own new variables
     # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
     impute <- FALSE
+    correct_for_bias <- TRUE
     patient <- patient |>
         add_censored_columns(censor_horizon = censor_horizon, impute = impute) |>
         impute_mv_discontinued_dates(impute) |>
         add_days() |>
         add_booleans()
-    browser()
     impute_possible_mvno_transition(patient)
+
+    bias_corrention
 
     # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
     # This is probably an error in the data. The above logic assigned a censored_type3 flag for those observations:
