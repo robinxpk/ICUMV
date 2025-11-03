@@ -588,15 +588,19 @@ run_parallel_model_selection <- function(
         # --- Apply step if meaningful improvement ---
         if (best_candidate$delta_criterion > epsilon) {
             lookup_filepath <- "consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt"
-            data.table::fread(lookup_filepath, sep = ";", showProgress = FALSE) |>
-                dplyr::mutate(formula = gsub('""', '"', formula)) |>
-                dplyr::mutate(best = dplyr::if_else(formula == best_candidate$formula, TRUE, best)) |>
+            create_lookup_df(lookup_filepath, return_formula_as_string = TRUE) |>
+                dplyr::select(-key) |>
+                dplyr::mutate(
+                    best = dplyr::if_else(formula == best_candidate$formula, TRUE, best),
+                    # NOTE: fwrite cannot handle saving formulas bzw. language objects
+                    # formula = deparse1(formula, width.cutoff = 500L)
+                ) |>
                 data.table::fwrite(lookup_filepath, sep = ";")
 
             current_formula <- as.formula(best_candidate$formula)
             current_selection_criterion_value <- best_candidate$selection_criterion
 
-            if (!is.na(best_candidate$addon)) {
+            if (best_candidate$addon != "none") {
                 # If a term was added on, remove it from remaining.
                 remaining_addons <- setdiff(remaining_addons, best_candidate$addon)
                 message(paste0("== Added: "), best_candidate$addon)
@@ -613,7 +617,7 @@ run_parallel_model_selection <- function(
     }
 
     message(paste0("== Total Runtime: ", difftime(Sys.time(), start_time, units = "mins")))
-    return(current_model)
+    return(best_candidate)
 }
 
 get_model_selection_criteria <- function(
@@ -684,6 +688,7 @@ get_model_formulas <- function(current_formula, remaining_addons, direction, all
             addon <- remaining_addons[i]
             new_formula <- try(append_addon_to_formula(current_formula, addon, all_variables), silent = TRUE)
             attr(new_formula, "addon") <- addon
+            attr(new_formula, "reduced") <- "none"
 
             if (inherits(new_formula, "try-error")) {
                 if (verbose) print("Formula update failed, skip")
@@ -722,6 +727,7 @@ get_model_formulas <- function(current_formula, remaining_addons, direction, all
                     next
                 }
 
+                attr(new_formula, "addon") <- "none"
                 attr(new_formula, "reduced") <- name
                 formulas <- c(new_formula, formulas)
             }
@@ -745,14 +751,14 @@ fit_models <- function(formulas, data, n_cores, step_no, model_selection_dir = "
         list(fit_model(formulas[[idx]], data, step_no, lookup_df)) # Wrap another list around it due to how results are combined (NOTE: list combine went crazy tho so choose c-combine)
     }
 
-    return(data.table::rbindlist(result_list, use.names = TRUE))
+    return(data.table::rbindlist(result_list, use.names = TRUE, fill = TRUE))
 }
 
 
 fit_model <- function(formula, data, step_no, lookup_df, verbose = FALSE, model_selection_dir = "consulting05-2025-mv/code/models/model_selection/", model_lookup_filename = "model_lookup_file.txt") {
-    addon <- ifelse(is.null(attr(formula, "addon")), NA_character_, attr(formula, "addon"))
-    reduced <- ifelse(is.null(attr(formula, "reduced")), NA_character_, attr(formula, "reduced"))
-    result <- list(formula = deparse1(formula, width.cutoff = 500L), error = NA_character_, selection_criterion = NA_real_, step_no = step_no, addon = addon, reduced = reduced)
+    addon <- attr(formula, "addon")
+    reduced <- attr(formula, "reduced")
+    result <- list(formula = deparse1(formula, width.cutoff = 500L), error = "none", selection_criterion = Inf, step_no = step_no, addon = addon, reduced = reduced)
 
     loaded_fit <- load_model_fit(formula, lookup_df)
     model_already_fitted <- nrow(loaded_fit) != 0
@@ -802,8 +808,8 @@ save_model_fit <- function(result, model_lookup_filepath) {
 }
 
 
-create_lookup_df <- function(model_lookup_filepath) {
-    lookup_df <- data.table::fread(model_lookup_filepath, sep = ";", showProgress = FALSE) |>
+create_lookup_df <- function(model_lookup_filepath, return_formula_as_string = FALSE) {
+    lookup_df <- data.table::fread(model_lookup_filepath, sep = ";", showProgress = FALSE, fill = TRUE) |>
         dplyr::mutate(
             # Ensure that formatting doesnt go crazy:
             formula = gsub('"+', '"', formula),
@@ -811,10 +817,12 @@ create_lookup_df <- function(model_lookup_filepath) {
             key = dplyr::row_number()
         )
 
-    lookup_df$formula <- lapply(
-        lookup_df$formula,
-        as.formula
-    )
+    if (!return_formula_as_string) {
+        lookup_df$formula <- lapply(
+            lookup_df$formula,
+            as.formula
+        )
+    }
 
     return(lookup_df)
 }

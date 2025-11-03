@@ -1,3 +1,5 @@
+# nohup R CMD BATCH ./consulting05-2025-mv/code/model_selection.R &
+# Current: 1384500
 # Load libraries and functions
 library(survival)
 library(ggplot2)
@@ -16,7 +18,7 @@ patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
   )
 patient_transitions <- create_model_df(patient_long)
 ped <- create_ped_data(patient_transitions)
-n_cores <- 20
+n_cores <- 28
 baseline <- readRDS(file = baseline_filename)
 
 cluster <- parallel::makeCluster(n_cores, outfile = "cluster.log")
@@ -31,37 +33,20 @@ addons <- c(
   # TODO: Think of k, add gamma = 1.4
   # TODO: Think of what to remove when adding a new effect --> Always remove all terms containing variable name - inlcuding linear one - and have model fit new formula. NEVER Remove transition
   # Smooth main effect (time-constant, non-linear, ph)
+
+  # --------------
   paste0("s(", numerical_variables, ', bs = "cr")'),
-  # 's(completed_mv_duration, bs = "cr")',
-  # Smooth main effect by transition (time-constant, non-linear, non-ph)
   paste0("s(", numerical_variables, ', by = transition, bs = "cr")'),
-  # 's(completed_mv_duration, by = transition, bs = "cr")',
-  # Time varying main effect (time-varying, linear (at t), ph)
   paste0("s(tend, by = ", numerical_variables, ', bs = "cr")'),
-  # 's(tend, by=completed_mv_duration, bs="cr")',
-  # Time varying, smooth effect (time-varying, non-linear (at t), ph)
-  # "te(tend, completed_mv_duration)", # te: Includes smooth main effects and ti
   paste0("s(", numerical_variables, ', bs = "cr") + ti(', numerical_variables, ', tend, bs = "cr")'),
-  # 's(completed_mv_duration, bs = "cr") + ti(completed_mv_duration, tend, bs = "cr")'
-  # Time varying, smooth effect by transition (time-varying, non-linear, non-ph)
   paste0("s(", numerical_variables, ', bs = "cr", by = transition) + ti(', numerical_variables, ', tend, bs = "cr", by = transition)'),
-  # 's(completed_mv_duration, bs = "cr", by = transition) + ti(completed_mv_duration, tend, bs = "cr", by = transition)'
-  # "te(tend, completed_mv_duration, by=transition)",
+
   # RE:
   # From baseline model, we have a random intercept by ICU
   # Hierarchical RE by country and icu_id
   # 's(icu_id, by = country_id, bs = "re")', # Remove RE then
-
   # For categorical variables: Allow non-ph
   paste0(categorical_variables, ":transition + ", categorical_variables)
-  # "n_days_oral_nutrition_d1_4:transition",
-  # "n_days_low_protein_intake_d1_4:transition",
-  # "n_days_low_calorie_intake_d1_4:transition",
-  # "n_days_propofol_d1_4:transition",
-  # "year:transition",
-  # "primary_diagnosis:transition",
-  # "admission_type:transition",
-  # "sex:transition"
 )
 bestmodel <- run_parallel_model_selection(
   base_model = baseline,
@@ -73,17 +58,34 @@ bestmodel <- run_parallel_model_selection(
   addons = addons
 )
 saveRDS(bestmodel, bestmodel_filename)
+message("Best Model:")
+message(bestmodel)
 
-bestmodel <- readRDS(bestmodel_filename)
+
+
+# Viz
+baseline_df <- data.frame(
+  formula = as.character(formula(baseline)),
+  error = "none",
+  selection_criterion = AIC(baseline),
+  step_no = 0,
+  addon = "baseline",
+  reduced = "none",
+  best = TRUE
+)
 
 history <- read.csv2("consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt") |>
   dplyr::mutate(selection_criterion = as.numeric(selection_criterion))
 
-history |>
-  dplyr::mutate(log_selection_criterion = log(selection_criterion)) |>
-  ggplot(aes(color = best, x = as.factor(step_no), y = selection_criterion)) +
-  geom_boxplot() +
-  facet_wrap(~ as.factor(step_no), scales = "free")
+history <- rbind(baseline_df, history)
+
+
+ggplot(history |> dplyr::filter(best), mapping = aes(x = step_no, y = selection_criterion)) +
+  geom_boxplot(data = history, mapping = aes(group = step_no, y = selection_criterion)) +
+  geom_line(linetype = 2) +
+  geom_point(size = 2, color = "red") +
+  geom_text(mapping = aes(label = gsub("\\+", "\\+\n", addon)), check_overlap = TRUE, hjust = 1, vjust = 1) +
+  labs(x = "Iteration Index", y = "Criterion")
 
 history |>
   dplyr::summarise(.by = c(step_no), best_no = sum(best), min(selection_criterion))
