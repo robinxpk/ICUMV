@@ -583,6 +583,7 @@ run_parallel_model_selection <- function(
         best_candidate <- candidates |>
             dplyr::filter(selection_criterion == min(selection_criterion)) |>
             # In case two models have the same AIC, we just select the first one with the smallest value
+            head(1) |>
             dplyr::mutate(delta_criterion = current_selection_criterion_value - selection_criterion)
 
         # --- Apply step if meaningful improvement ---
@@ -616,8 +617,9 @@ run_parallel_model_selection <- function(
         message(paste0("== Step Duration: ", difftime(Sys.time(), step_start_time, units = "mins"), "\n"))
     }
 
+    message("== Identified best model according to selection. Fitting final time to return model...")
+    return(try(mgcv::bam(formula = as.formula(best_candidate$formula), data = data, discrete = TRUE, family = binomial(), method = "fREML", gamma = 1.4), silent = TRUE))
     message(paste0("== Total Runtime: ", difftime(Sys.time(), start_time, units = "mins")))
-    return(best_candidate)
 }
 
 get_model_selection_criteria <- function(

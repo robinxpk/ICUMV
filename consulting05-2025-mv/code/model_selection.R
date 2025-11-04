@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/model_selection.R &
-# Current: 1384500
+# Current: 1429050
 # Load libraries and functions
 library(survival)
 library(ggplot2)
@@ -58,10 +58,6 @@ bestmodel <- run_parallel_model_selection(
   addons = addons
 )
 saveRDS(bestmodel, bestmodel_filename)
-message("Best Model:")
-message(bestmodel)
-
-
 
 # Viz
 baseline_df <- data.frame(
@@ -86,6 +82,12 @@ ggplot(history |> dplyr::filter(best), mapping = aes(x = step_no, y = selection_
   geom_point(size = 2, color = "red") +
   geom_text(mapping = aes(label = gsub("\\+", "\\+\n", addon)), check_overlap = TRUE, hjust = 1, vjust = 1) +
   labs(x = "Iteration Index", y = "Criterion")
+
+# The run may yield two models with smallest criterion. I am curious if these only happend during last step:
+history |>
+  dplyr::mutate(.by = step_no, smallest_criterion = selection_criterion == min(selection_criterion)) |>
+  dplyr::summarise(.by = c(step_no, smallest_criterion), n = dplyr::n()) |>
+  dplyr::arrange(step_no)
 
 history |>
   dplyr::summarise(.by = c(step_no), best_no = sum(best), min(selection_criterion))
