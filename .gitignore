@@ -1,7 +1,7 @@
 data
 sasdata
 consulting05-2025-mv/results/
-consulting05-2025-mv/code/models/model_selection/
+consulting05-2025-mv/code/models/model_selection/*.Rds
 *.Rds
 *.RDS
 *.rds
