@@ -5,10 +5,9 @@
 
 libs = c(
     "remotes", # Install R packages from github
-    "pammtools", # For Piecewise exponential models
     "survival",
-    "etm",
-    "mvna",
+    # "etm",
+    # "mvna",
     "tidyverse",
     "ggplot2",
     "doParallel", # Used to fit models in parallel
@@ -16,13 +15,17 @@ libs = c(
     "ggrepel", # Used in plots to avoid overlapping text labels
     "testthat", # For unit testing
     "DIZtools", # To evaluate NA == NA to TRUE
+    "gamboostLSS",
+    "mboost",
+    # "BayesLCA", # Package for LCA
     "GGally",
     "withr", # To securely open files and write content (used for logging)
     "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital
     "languageserver", # Required for R extension
     # "mlr3", "mlr3learners", "mlr3viz", "randomForestSRC","pracma", # ML packages
-    "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
+    # "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
+    "pammtools" # For Piecewise exponential models
 )
 install.packages(libs)
 

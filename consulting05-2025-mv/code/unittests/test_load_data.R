@@ -956,6 +956,7 @@ test_impute_possible_mvno_transition <- function() {
 test_add_censored_columns_no_mv_discontinued_imputation(patient)
 test_add_days(patient, impute = FALSE)
 test_add_booleans(patient, impute = FALSE)
+test_impute_possible_mvno_transition()
 
 # Wenn cens, dann danach keine events mehr
 # ! assertthat case einbauen / unittest

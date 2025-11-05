@@ -7,6 +7,7 @@ load_data <- function(
     error_date_flag = as.Date("1111-01-01"), # Used as check for date variables. Because some dates may be NA, our assert section cannot rely on checking for NA values. Instead, we check for the error_date_flag
     censor_horizon = 60, # Number of days after which a subject is censored
     impute = FALSE, # Impute mv_discontinued_dates using Wolfgang's suggestions
+    correct_for_bias = FALSE, # Sensitivityanalysis: Set to TRUE to consider patients that died after certain number of days (allow for variable to set these number of days?)
     low_protein_threshold = 0.8, # Threshold for protein intake to not be considered as having low protein intake
     low_calorie_ratio_threshold = 0.7 # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
     ) {
@@ -248,16 +249,17 @@ load_data <- function(
 
     # Create own new variables
     # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
-    impute <- FALSE
-    correct_for_bias <- TRUE
     patient <- patient |>
         add_censored_columns(censor_horizon = censor_horizon, impute = impute) |>
         impute_mv_discontinued_dates(impute) |>
         add_days() |>
         add_booleans()
-    impute_possible_mvno_transition(patient)
-
-    bias_corrention
+    # if (impute){
+    #     patient = impute_possible_mvno_transition(patient)
+    # }
+    # if (correct_for_bias){
+    #     patient = bias_correction()
+    # }
 
     # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
     # This is probably an error in the data. The above logic assigned a censored_type3 flag for those observations:

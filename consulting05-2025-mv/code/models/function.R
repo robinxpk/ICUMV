@@ -1,9 +1,10 @@
 library(doParallel)
 library(doRNG)
 
-augment_data <- function(patient_transitions, absorbing_states = c("death", "discharge")) {
+augment_data <- function(patient_transitions, absorbing_states = c("death", "discharge"), debug = FALSE) {
     # Use pammtools to add counterfactual transitions for every id
     #
+    if (debug) browser()
     patient_transitions <- patient_transitions |>
         pammtools::add_counterfactual_transitions(
             from_col = "from",
@@ -121,7 +122,7 @@ create_start_stop_format <- function(
         assertthat::assert_that(all(observed_transitions %in% allowed_transitions), msg = paste0("ERROR: Unallowed transitions observed: ", observed_transitions[observed_transitions %in% allowed_transitions]))
     }
 
-    add_start_stop <- function(patient_transitions, state_mapping) {
+    add_start_stop <- function(patient_long, state_mapping) {
         # ! Here, censored is an acutal state !
         # That means, subject can go e.g. from hospital -> censored
         # This allows for easier handling
@@ -178,7 +179,7 @@ create_start_stop_format <- function(
     # --- 1) Create start and stop format, state and transition column
     # ! Here, censored is an acutal state !
     # That means, subject can go e.g. from hospital -> censored
-    patient_transitions <- add_start_stop(patient_transitions, state_mapping)
+    patient_transitions <- add_start_stop(patient_long, state_mapping)
 
     # --- 2) Re-code time to not start at day 1 bzw. time 0
     # i.e. subtract day_observation_starts MINUS ONE from tstart and tstop, because time starts at 0 which corresponds to day 1. Thus, e.g. day 4 is time == 3 (= 4 - 1 --> time 3 bzw. day 4 then becomes time 0 bzw. day 1)
@@ -229,12 +230,13 @@ create_model_df <- function(
         "next_state" = "to"
     ),
     absorbing_states = c("death", "discharge"),
-    day_observation_starts = 4) {
+    day_observation_starts = 4,
+    debug = FALSE    
+) {
     "
         Based on the patient_long data frame (i.e. patient in long format), create a df containing the transitions
     "
-    return(
-        patient_long |>
+    start_stop = patient_long |>
             create_start_stop_format(
                 state_mapping = list(
                     "icu_admission" = "mv:no",
@@ -245,9 +247,12 @@ create_model_df <- function(
                     "death" = "death",
                     "censored" = "censored"
                 ),
-                debug = FALSE
-            ) |>
-            augment_data()
+                debug = debug,
+                day_observation_starts = day_observation_starts
+            ) 
+    return(
+        start_stop |>
+            augment_data(debug = debug)
     )
     # patient_transitions = patient_long |> create_start_stop_format(state_mapping)
     # augmented_data = augment_data(patient_transitions)
@@ -293,8 +298,14 @@ create_ped_data <- function(patient_transitions) {
         # -	icu_id: a random ICU effect
         formula = Surv(tstart, tstop, status) ~ n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 +
             year + apache_score + primary_diagnosis + admission_type + age + sex + bmi + icu_id +
-            completed_mv_duration + country_id + sofa_score,
-        transition = "transition",
+            completed_mv_duration + country_id,
+        transition = "transition", 
+        # Use Calendar time! (default is gap time)
+        # Gap time: Start at tstart = 0 whenever transition to new state and tstop = calender_stop_time - calender_start_time
+        # But calender time considers that 
+        # e.g. a patient being discharged from ICU (i.e. longer stay in ICU) has a different hazard to be discharged from hospital than a patient only briefly on ICU
+        # NOTE: Duration in mv:yes is considered by completed_mv_duration
+        timescale = "calendar",
         id = "id",
         cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)
     )
@@ -305,7 +316,10 @@ create_ped_data <- function(patient_transitions) {
             patient_transitions |> dplyr::select(transition, transition_label) |> unique()
         )
     ped$transition <- factor(ped$transition, levels = unique(ped$transition))
-    ped <- ped |> dplyr::mutate(from_mvno = startsWith(as.character(transition_label), "mv:no"))
+    ped <- ped |> dplyr::mutate(
+        from_mvno = as.factor(startsWith(as.character(transition_label), "mv:no")), 
+        has_completed_mv = as.factor(completed_mv_duration > 0)
+    )
 
     return(ped)
 }
@@ -774,7 +788,7 @@ fit_model <- function(formula, data, step_no, lookup_df, verbose = FALSE, model_
         result <- as.list(loaded_fit)
     } else {
         # The model has not been fitted yet, so we fit it and save the model as well as the results
-        fit <- try(mgcv::bam(formula = formula, data = data, discrete = TRUE, family = binomial(), method = "fREML", gamma = 1.4), silent = TRUE)
+        fit <- try(mgcv::bam(formula = formula, data = data, discrete = TRUE, family = binomial(), method = "fREML", gamma = log(nrow(data))/2, select = TRUE), silent = TRUE)
         if (inherits(fit, "try-error")) {
             if (verbose) print("Could not fit")
             result$error <- attr(fit, "condition")$message
