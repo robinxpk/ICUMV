@@ -10,6 +10,7 @@ libs = c(
     # "mvna",
     "tidyverse",
     "ggplot2",
+    "multicore", # used by mboost package for multicore cv
     "doParallel", # Used to fit models in parallel
     "doRNG",      # Used to fit models in parallel
     "ggrepel", # Used in plots to avoid overlapping text labels
@@ -17,6 +18,7 @@ libs = c(
     "DIZtools", # To evaluate NA == NA to TRUE
     "gamboostLSS",
     "mboost",
+    "gratia", # For fitted smooth terms
     # "BayesLCA", # Package for LCA
     "GGally",
     "withr", # To securely open files and write content (used for logging)
