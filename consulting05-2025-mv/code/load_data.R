@@ -6,7 +6,7 @@ load_data <- function(
     filter_orig_variables = TRUE, # There are a bunch of variables inside the data set. Some of them seem not correct or are just noise (for now). We used the prefix "orig_" for suspicious variables. This flag filters these variables if desired
     error_date_flag = as.Date("1111-01-01"), # Used as check for date variables. Because some dates may be NA, our assert section cannot rely on checking for NA values. Instead, we check for the error_date_flag
     censor_horizon = 60, # Number of days after which a subject is censored
-    impute = FALSE, # Impute mv_discontinued_dates using Wolfgang's suggestions
+    impute = TRUE, # Impute mv_discontinued_dates using Wolfgang's suggestions
     correct_for_bias = FALSE, # Sensitivityanalysis: Set to TRUE to consider patients that died after certain number of days (allow for variable to set these number of days?)
     low_protein_threshold = 0.8, # Threshold for protein intake to not be considered as having low protein intake
     low_calorie_ratio_threshold = 0.7 # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
@@ -250,13 +250,13 @@ load_data <- function(
     # Create own new variables
     # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
     patient <- patient |>
-        add_censored_columns(censor_horizon = censor_horizon, impute = impute) |>
-        impute_mv_discontinued_dates(impute) |>
+        add_censored_columns(censor_horizon = censor_horizon) |>
         add_days() |>
         add_booleans()
-    # if (impute){
-    #     patient = impute_possible_mvno_transition(patient)
-    # }
+    if (impute){
+        patient = impute_possible_mvno_transition(patient)
+    }
+
     # if (correct_for_bias){
     #     patient = bias_correction()
     # }

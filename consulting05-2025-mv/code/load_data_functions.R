@@ -101,9 +101,10 @@ lookup_entries <- function(entries, lookup_list) {
 
 
 remove_timp_stamps_from_date_cols <- function(
-    df,
-    date_col_identifier = "_date",
-    debug = TRUE) {
+  df,
+  date_col_identifier = "_date",
+  debug = TRUE
+) {
     debug_compare_columns <- function(df, df_init) {
         # Compare all non-touched columns are still identical
         has_untouched_identical <- all.equal(
@@ -149,13 +150,13 @@ remove_timp_stamps_from_date_cols <- function(
 }
 
 
-
 print_removed_patient_infomessage <- function(
-    removed_patient,
-    write_log_file = TRUE,
-    data_dir = "consulting05-2025-mv/data/",
-    log_file_name = "log_removed_patient.log",
-    log_file_encoding = "UTF-8") {
+  removed_patient,
+  write_log_file = TRUE,
+  data_dir = "consulting05-2025-mv/data/",
+  log_file_name = "log_removed_patient.log",
+  log_file_encoding = "UTF-8"
+) {
     msg <- paste0(
         "\n--- INFO on removed patients ---\n",
         "In total, ", removed_patient |> dplyr::summarise(.by = study_id) |> nrow(), " subjects have been removed.\n",
@@ -201,7 +202,7 @@ write_log <- function(msg, target_dir, log_file_name, log_file_encoding, open = 
     })
 }
 
-add_censored_columns <- function(patient, censor_horizon, impute, error_date_flag = as.Date("1111-01-01")) {
+add_censored_columns <- function(patient, censor_horizon, error_date_flag = as.Date("1111-01-01")) {
     # Before taking care of dates clashing with death, check if mv_discontinued_date is !NA for patients with an NA mv_start_date
     # Here, we first have to replace mv_start_date with icu_admission_date to ensure we do not conclude to "not MV'd"
     patient <- patient |>
@@ -319,7 +320,6 @@ add_censored_columns <- function(patient, censor_horizon, impute, error_date_fla
     #     ) |>
     #     dplyr::group_by(study_id) |>
     #     dplyr::
-
 
 
     # Contains the logic of when a patient is being censored
@@ -469,11 +469,6 @@ add_censored_columns <- function(patient, censor_horizon, impute, error_date_fla
     return(patient)
 }
 
-impute_mv_discontinued_dates <- function(patient, impute) {
-    impute <- FALSE
-    return(patient)
-}
-
 
 add_days <- function(patient) {
     patient <- patient |>
@@ -524,36 +519,226 @@ add_booleans <- function(patient) {
     return(patient)
 }
 
-impute_possible_mvno_transition <- function(patient) {
+impute_possible_mvno_transition <- function(
+    patient, 
+    date_cols_to_check = c("mv_discontinued_date","icu_discharge_date", "hospital_discharge_date","death_date") # Check for specific cols that no instant transitions emerged during this imputation
+) {
     # This function imputes the date of mv_discontinued in case a patient has no mv_discontinued_date, but remains in the hospital
     # i.e. has no instant discharge and is thus not moved to another hospital or smth.
-    # NOTE: This may cause instant transitions. Just filter these for the imputed cases..
+    # NOTE: This may cause instant transitions. 
+    # - case 1: instant transition icu_discharge_date == death_date: death dominates, set icu_discharge_date to NA and dont impute mv_discontinued_date
+    # - case 2: instant transition icu_discharge_date == hospital_discharge_date: set instant_transition == TRUE and censored (type3)
     # The relevant patient-subgroup is who is not discharged instantly, but has type3 censoring. Because, from previous step, these cases are type3 censored bc they were discharged without having a mv_discontinued_date
     # Due to imputation, different cases may appear:
     # - Common patient jounry in hospital (i.e. patient can die, be discharged alive, or live longer than 60+ in hospital --> censored_type1)
     # - Patient dies on next day which would be icu_discharge_date due to imputation. For these patients, we drop icu_discharge_date and consider them having died DURING mv:yes TODO: Change this in unittest-file
     # - Patient is discharged on next day. Then, he has instant_discharge == T --> type3 censoring due to instant discharge
-    browser()
+    
     type3_censored_patients <- patient |>
         dplyr::filter(censored_type3) |>
         dplyr::summarise(.by = instant_discharge, n = dplyr::n())
+    
+    # gather the ids of different groups
+    # ids where the discharge happens on day 60: just set icu_discharge to NA
+    ids_dis_60 <- patient |> 
+        dplyr::filter(has_mv, is.na(mv_discontinued_date), !is.na(icu_discharge_date), icu_discharge_date == icu_admission_date + 59) |>
+        dplyr::pull(study_id)
+    # ids from every patient that will get mv_discontinued imputed without creating instant transitions
+    ids_no_instant_transitions <- patient |> 
+        dplyr::filter(has_mv, is.na(mv_discontinued_date), !is.na(icu_discharge_date), !instant_discharge, (!(death_date == icu_discharge_date + 1) | is.na(death_date)), (!(hospital_discharge_date == icu_discharge_date + 1) | is.na(hospital_discharge_date)), !(icu_discharge_date == icu_admission_date + 59)) |>
+        dplyr::pull(study_id)
+    # ids from instant transitions to death
+    ids_death <- patient |> 
+        dplyr::filter(has_mv, is.na(mv_discontinued_date), !is.na(icu_discharge_date), !instant_discharge, death_date == icu_discharge_date + 1) |>
+        dplyr::pull(study_id)
+    # instant transitions to hospital discharge
+    ids_hospital <- patient |> 
+        dplyr::filter(has_mv, is.na(mv_discontinued_date), !is.na(icu_discharge_date), !instant_discharge, (!(death_date == icu_discharge_date + 1) | is.na(death_date)), hospital_discharge_date == icu_discharge_date + 1) |> 
+        dplyr::pull(study_id)
+    # all ids where mv_discontined will be imputed i.e. no instant transitions to death (instant transitions to hospital discharge allowed)
+    ids_impute <- patient |> 
+        dplyr::filter(has_mv, is.na(mv_discontinued_date), !is.na(icu_discharge_date), !instant_discharge, (!(death_date == icu_discharge_date + 1) | is.na(death_date)), !(icu_discharge_date == icu_admission_date + 59)) |>
+        dplyr::pull(study_id)
+    # all ids where we change anything in this function
+    ids_all <- patient |>
+        dplyr::filter(has_mv, is.na(mv_discontinued_date), !is.na(icu_discharge_date), !instant_discharge) |>
+        dplyr::pull(study_id)
 
-    # Some have died in hospital, some are discharged, and some have both NA --> umkodieren auf consored_type1
-    patient |>
-        dplyr::filter(censored_type3, !instant_discharge)
+    # impute mv_discontinued_date
+    patient <- patient |> dplyr::mutate(
+        mv_discontinued_date = dplyr::case_when(
+            study_id %in% ids_impute ~ icu_discharge_date, 
+            TRUE ~ mv_discontinued_date
+        )
+    )
 
+    # change icu_discharge_date
+    patient <- patient |> dplyr::mutate(
+        icu_discharge_date = dplyr::case_when(
+            study_id %in% ids_death ~ as.Date(NA), # set to NA so the transition is from mv:yes to death and there are no instant transitions
+            study_id %in% ids_dis_60 ~ as.Date(NA), 
+            study_id %in% ids_impute ~ icu_discharge_date + 1, 
+            TRUE ~ icu_discharge_date
+        )
+    )
 
+    # deal with instant transitions to hospital discharge
+    patient <- patient |> dplyr::mutate(
+        instant_discharge = dplyr::case_when(
+            study_id %in% ids_hospital ~ TRUE, 
+            TRUE ~ instant_discharge
+        ), 
+        censored_type3 = dplyr::case_when(
+            study_id %in% ids_hospital ~ TRUE, 
+            TRUE ~ censored_type3
+        ), 
+        censored = dplyr::case_when(
+            study_id %in% ids_hospital ~ TRUE, 
+            TRUE ~ censored
+        )
+    )
 
+    # update other variables
+    # censored type 3
+    patient <- patient |> dplyr::mutate(
+        censored_type3 = dplyr::case_when(
+            study_id %in% ids_all & !(study_id %in% ids_hospital) ~ FALSE, 
+            TRUE ~ censored_type3 # alreday set it to TRUE for ids_hospital before
+        )
+    )
 
-    patient |>
-        dplyr::filter(censored_type3, !instant_discharge) |>
+    # censored type 1 
+    patient <- patient |> dplyr::mutate(
+        censored_type1 = dplyr::case_when(
+            study_id %in% ids_all & 
+            (is.na(hospital_discharge_date) | (!is.na(hospital_discharge_date) & hospital_discharge_date > icu_admission_date + 59)) & 
+            (is.na(death_date) | (!is.na(death_date) & death_date > icu_admission_date + 59)) ~ TRUE, 
+            TRUE ~ censored_type1
+        )
+    )
+
+    # icu_censored 
+    patient <- patient |> dplyr::mutate(
+        icu_censored = dplyr::case_when(
+            study_id %in% ids_all & !(study_id %in% ids_hospital | study_id %in% ids_dis_60) ~ FALSE, 
+            study_id %in% ids_hospital ~ TRUE,
+            study_id %in% ids_dis_60 ~ TRUE,
+            TRUE ~ icu_censored
+        )
+    )
+    
+    # censored
+    patient <- patient |> dplyr::mutate(
+        censored = dplyr::case_when(
+            study_id %in% ids_all & (censored_type1 | censored_type3) ~ TRUE, 
+            study_id %in% ids_all & !(censored_type1 | censored_type3) ~ FALSE, 
+            TRUE ~ censored
+        )
+    )
+
+    # end_of_icu_event
+    patient <- patient |> dplyr::mutate(
+        end_of_icu_event = factor(dplyr::case_when(
+            study_id %in% ids_hospital ~ "censored_type3", 
+            study_id %in% ids_death ~ "death",
+            study_id %in% ids_no_instant_transitions ~ "icu_discharge", 
+            study_id %in% ids_dis_60 ~ "censored_type1", 
+            TRUE ~ as.character(end_of_icu_event)
+        ), levels = levels(end_of_icu_event))
+    )
+
+    # end_of_icu_date
+    patient <- patient |> dplyr::mutate(
+        end_of_icu_date = dplyr::case_when(
+            study_id %in% ids_impute ~ icu_discharge_date, 
+            study_id %in% ids_death ~ death_date, 
+            TRUE ~ end_of_icu_date
+        )
+    )
+
+    # end_of_obs_event
+    patient <- patient |> dplyr::mutate(
+        end_of_obs_event = factor(dplyr::case_when( 
+            study_id %in% ids_all & censored_type1 ~ "censored_type1", 
+            study_id %in% ids_all & censored_type3 ~ "censored_type3", 
+            study_id %in% ids_all & !censored & !is.na(death_date) ~ "death",
+            study_id %in% ids_all ~ "hospital_discharge", 
+            TRUE ~ as.character(end_of_obs_event)
+        ), levels = levels(end_of_obs_event))
+    )
+
+    # end_of_obs_date
+    patient <- patient |> dplyr::mutate(
+        end_of_obs_date = dplyr::case_when(
+            study_id %in% ids_all & censored_type1 ~ icu_admission_date + 59, 
+            study_id %in% ids_all & censored_type3 ~ hospital_discharge_date, 
+            study_id %in% ids_all & !is.na(death_date) ~ death_date, 
+            study_id %in% ids_all & !is.na(hospital_discharge_date) ~ hospital_discharge_date, 
+            study_id %in% ids_all & !is.na(icu_discharge_date) ~ icu_discharge_date, 
+            TRUE ~ end_of_obs_date
+        )
+    )
+
+    # has_died
+    patient <- patient |> dplyr::mutate(
+        has_died = dplyr::case_when(
+            study_id %in% ids_all & !is.na(death_date) & !censored ~ TRUE, 
+            study_id %in% ids_all & is.na(death_date) ~ FALSE, 
+            study_id %in% ids_all & censored ~ FALSE, 
+            TRUE ~ has_died
+        )
+    )
+
+    # has_died_in_icu
+    patient <- patient |> dplyr::mutate(
+        has_died_in_icu = dplyr::case_when(
+            study_id %in% ids_death ~ TRUE, 
+            study_id %in% ids_impute ~ FALSE, 
+            TRUE ~ has_died_in_icu
+        )
+    )
+
+    # hospital_days
+    patient <- patient |> dplyr::mutate(
+        hospital_days = dplyr::case_when(
+            study_id %in% ids_all ~ as.numeric(end_of_obs_date - icu_admission_date + 1), 
+            TRUE ~ hospital_days
+        )
+    )
+
+    # icu_days
+    patient <- patient |> dplyr::mutate(
+        icu_days = dplyr::case_when(
+            study_id %in% ids_all ~ as.numeric(end_of_icu_date - icu_admission_date + 1), 
+            TRUE ~ icu_days
+        )
+    )
+
+    # mv duration
+    patient <- patient |> dplyr::mutate(
+        mv_duration = dplyr::case_when(
+            study_id %in% ids_impute ~ as.numeric(mv_discontinued_date - mv_start_date + 1), 
+            study_id %in% ids_death ~ as.numeric(death_date - mv_start_date + 1), 
+            TRUE ~ mv_duration
+        )
+    )
+
+    # assert that there are no instant transitions
+        # Use date_cols_to_check from user input
+    specific_date_cols_check = patient |> 
+        dplyr::rowwise() |> 
         dplyr::mutate(
-            hospital_days = difftime(hospital_discharge_date, icu_admission_date, units = "days"),
-            test_days = difftime(death_date, icu_admission_date, units = "days")
-        ) |>
-        as.data.frame() |>
-        dplyr::summarise(.by = c(hospital_days, test_days), n = dplyr::n()) |>
-        dplyr::arrange(hospital_days, test_days)
+            n_dates = sum(!is.na(dplyr::c_across(dplyr::all_of(date_cols_to_check)))),
+            n_unique = dplyr::n_distinct(dplyr::c_across(dplyr::all_of(date_cols_to_check)), na.rm = TRUE),
+            dup_within = n_unique < n_dates
+        ) |> 
+        dplyr::ungroup() |> 
+        dplyr::filter(!censored, dup_within) |> 
+        dplyr::select(all_of(date_cols_to_check))
+    has_no_instant_trans = nrow(specific_date_cols_check) == 0
+
+
+    assertthat::assert_that(has_no_instant_trans, msg = "During Imputation of mv_discontinued_dates: Instant transition occured")
 
     message(
         paste0(
@@ -566,7 +751,9 @@ impute_possible_mvno_transition <- function(patient) {
                 dplyr::pull(n),
             " have an instant discharge and are thus assumed to be moved to another hospital. These cannot be imputed. The remaining ",
             type3_censored_patients |> dplyr::filter(!instant_discharge) |> dplyr::pull(n),
-            ""
+            " patients were imputed."
         )
     )
+
+    return(patient)
 }

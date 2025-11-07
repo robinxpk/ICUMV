@@ -837,27 +837,119 @@ test_impute_possible_mvno_transition <- function() {
     # ... hospital_discharge --> these cases should be type3 censored with instant_transition == T [42 cases]
     # patient |> dplyr::filter(censored_type3, !instant_discharge) |> dplyr::filter(hospital_discharge_date == icu_discharge_date + 1)
     # study_id: 2007_3807
-
-    # TODO from function call: Patient dies on next day which would be icu_discharge_date due to imputation. For these patients, we drop icu_discharge_date and consider them having died DURING mv:yes TODO: Change this in unittest-file
-
+    # Specific Addons due to failed assert-cases in load_data (edge cases only):
+    # mv:yes -> mv:no (imputed) -> icu_discharge -> hospital -> censoring_horizon --> death
+    # --> Patient is just censored (2007_10706, 2008_42219)
+    # Patient has icu_discharge_date at censor horizon. Then we must not impute the +1 date. Instead, put icu_discharge_date to NA and leave mv_discontinued_date at NA
+    # Thereby, these patients basically are censoring beeing MV'd: 2009_12312
     unittest_data_file_path <- "consulting05-2025-mv/data/unittests/"
     before_filepath <- paste0(unittest_data_file_path, "input_test_impute_mv_discontinued_date.csv")
     after_filepath <- paste0(unittest_data_file_path, "output_test_impute_mv_discontinued_date.csv")
+    patient <- read.csv2(before_filepath) |> 
+        dplyr::mutate(
+            year = as.factor(year), 
+            icu_id = as.factor(icu_id), 
+            combined_icu_id = as.factor(combined_icu_id), 
+            study_id = as.factor(study_id), 
+            sistersite = as.factor(sistersite), 
+            sex = as.factor(sex), 
+            age = as.numeric(age), 
+            hospital_admission_date = as.Date(hospital_admission_date), 
+            icu_admission_date = as.Date(icu_admission_date), 
+            mv_discontinued_date = as.Date(mv_discontinued_date), 
+            mv_start_date = as.Date(mv_start_date), 
+            admission_type = as.factor(admission_type), 
+            primary_diagnosis = as.factor(primary_diagnosis), 
+            apache_score = as.numeric(apache_score), 
+            sofa_pf_ratio = as.numeric(sofa_pf_ratio), 
+            sofa_score = as.numeric(sofa_score), 
+            assessment_date = as.Date(assessment_date), 
+            en_date = as.Date(en_date), 
+            pn_date = as.Date(pn_date), 
+            death_date = as.Date(death_date), 
+            icu_discharge_date = as.Date(icu_discharge_date), 
+            hospital_discharge_date = as.Date(hospital_discharge_date), 
+            end_of_obs_event = as.factor(end_of_obs_event), 
+            end_of_icu_event = as.factor(end_of_icu_event), 
+            end_of_obs_date = as.Date(end_of_obs_date), 
+            end_of_icu_date = as.Date(end_of_icu_date), 
+            hospital_days = as.numeric(hospital_days), 
+            icu_days = as.numeric(icu_days), 
+            mv_duration = as.numeric(mv_duration)
+        )
 
-    patient <- read.csv2(before_filepath)
+    true_patient <- read.csv2(after_filepath) |>
+        dplyr::mutate(
+            year = as.factor(year), 
+            icu_id = as.factor(icu_id), 
+            combined_icu_id = as.factor(combined_icu_id), 
+            study_id = as.factor(study_id), 
+            sistersite = as.factor(sistersite), 
+            sex = as.factor(sex), 
+            age = as.numeric(age), 
+            hospital_admission_date = as.Date(hospital_admission_date, format = "%d.%m.%Y"), 
+            icu_admission_date = as.Date(icu_admission_date, format = "%d.%m.%Y"), 
+            mv_discontinued_date = as.Date(mv_discontinued_date, format = "%d.%m.%Y"), 
+            mv_start_date = as.Date(mv_start_date, format = "%d.%m.%Y"), 
+            admission_type = as.factor(admission_type), 
+            primary_diagnosis = as.factor(primary_diagnosis), 
+            apache_score = as.numeric(apache_score), 
+            sofa_pf_ratio = as.numeric(sofa_pf_ratio), 
+            sofa_score = as.numeric(sofa_score), 
+            assessment_date = as.Date(assessment_date, format = "%d.%m.%Y"), 
+            en_date = as.Date(en_date, format = "%d.%m.%Y"), 
+            pn_date = as.Date(pn_date, format = "%d.%m.%Y"), 
+            death_date = as.Date(death_date, format = "%d.%m.%Y"), 
+            icu_discharge_date = as.Date(icu_discharge_date, format = "%d.%m.%Y"), 
+            hospital_discharge_date = as.Date(hospital_discharge_date, format = "%d.%m.%Y"), 
+            end_of_obs_event = as.factor(end_of_obs_event), 
+            end_of_icu_event = as.factor(end_of_icu_event), 
+            end_of_obs_date = as.Date(end_of_obs_date, format = "%d.%m.%Y"), 
+            end_of_icu_date = as.Date(end_of_icu_date, format = "%d.%m.%Y"), 
+            hospital_days = as.numeric(hospital_days), 
+            icu_days = as.numeric(icu_days), 
+            mv_duration = as.numeric(mv_duration)
+        ) |>
+        dplyr::rename_with(~ paste0("true_", .x), -study_id)
+
 
     patient <- impute_possible_mvno_transition(patient)
 
-    true_patient <- read.csv2(after_filepath) |>
-        dplyr::rename_with(~ paste0("true_", .x), -study_id)
-
-    patient |>
+    patient = patient |>
         dplyr::left_join(
             true_patient,
             by = "study_id"
         )
 
     # Test if following variables have correct value after imputation:
+    # icu_admission_date (ought not to be changed)
+    testthat::test_that(
+        "ICU_ADMISSION_DATE correct",
+        {
+            testthat::expect_equal(patient$icu_admission_date, patient$true_icu_admission_date)
+        }
+    )
+    # mv_start_date (ought not to be changed)
+    testthat::test_that(
+        "MV_START_DATE correct",
+        {
+            testthat::expect_equal(patient$mv_start_date, patient$true_mv_start_date)
+        }
+    )
+    # death_date (ought not to be changed)
+    testthat::test_that(
+        "DEATH_DATE correct",
+        {
+            testthat::expect_equal(patient$death_date, patient$true_death_date)
+        }
+    )
+    # hospital_discharge_date (ought not to be changed)
+    testthat::test_that(
+        "HOSPITAL_DISCHARGE_DATE correct",
+        {
+            testthat::expect_equal(patient$hospital_discharge_date, patient$true_hospital_discharge_date)
+        }
+    )
     # mv_discontinued_date
     testthat::test_that(
         "MV_DISCONTINUED_DATE correct",
@@ -947,6 +1039,27 @@ test_impute_possible_mvno_transition <- function() {
         "MV_DURATION correct",
         {
             testthat::expect_equal(patient$mv_duration, patient$true_mv_duration)
+        }
+    )
+    # has_died
+    testthat::test_that(
+        "HAS_DIED correct",
+        {
+            testthat::expect_equal(patient$has_died, patient$true_has_died)
+        }
+    )
+    # has_died_in_icu
+    testthat::test_that(
+        "HAS_DIED_IN_ICU correct",
+        {
+            testthat::expect_equal(patient$has_died_in_icu, patient$true_has_died_in_icu)
+        }
+    )
+    # instant_discharge
+    testthat::test_that(
+        "INSTANT_DISCHARGE correct",
+        {
+            testthat::expect_equal(patient$instant_discharge, patient$true_instant_discharge)
         }
     )
 }
