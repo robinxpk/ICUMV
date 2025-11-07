@@ -6,3 +6,6 @@ consulting05-2025-mv/code/models/model_selection/*.Rds
 *.RDS
 *.rds
 *cluster.log
+*RData
+.vscode/
+nohup.out
