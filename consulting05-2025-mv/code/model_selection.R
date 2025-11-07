@@ -94,67 +94,47 @@ bestmodel <- readRDS(bestmodel_filename)
 # Output is written into .Rout file:
 mgcv::concurvity(bestmodel, full = TRUE)
 
-# # Viz
-# baseline_df <- data.frame(
-#   formula = as.character(formula(baseline)),
-#   error = "none",
-#   selection_criterion = AIC(baseline),
-#   step_no = 0,
-#   addon = "baseline",
-#   reduced = "none",
-#   best = TRUE
-# )
+# Viz
+baseline_df <- data.frame(
+  formula = as.character(formula(baseline)),
+  error = "none",
+  selection_criterion = AIC(baseline),
+  step_no = 0,
+  addon = "baseline",
+  reduced = "none",
+  best = TRUE
+)
 
-# history <- read.csv2("consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt") |>
-#   dplyr::mutate(selection_criterion = as.numeric(selection_criterion))
+history <- read.csv2("consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt") |>
+  dplyr::mutate(selection_criterion = as.numeric(selection_criterion))
 
-# history <- rbind(baseline_df, history)
+history <- rbind(baseline_df, history)
 
 
-# # Not sure why last point does not show? Maybe related to next point..
-# ggplot(history |> dplyr::filter(best), mapping = aes(x = step_no, y = selection_criterion)) +
-#   geom_boxplot(data = history, mapping = aes(group = step_no, y = selection_criterion)) +
-#   geom_line(linetype = 2) +
-#   geom_point(size = 2, color = "red") +
-#   geom_text(mapping = aes(label = gsub("\\+", "\\+\n", addon)), check_overlap = TRUE, hjust = 1, vjust = 1) +
-#   labs(x = "Iteration Index", y = "Criterion")
+# Not sure why last point does not show? Maybe related to next point..
+ggplot(history |> dplyr::filter(best), mapping = aes(x = step_no, y = selection_criterion)) +
+  geom_boxplot(data = history, mapping = aes(group = step_no, y = selection_criterion)) +
+  geom_line(linetype = 2) +
+  geom_point(size = 2, color = "red") +
+  geom_text(mapping = aes(label = gsub("\\+", "\\+\n", addon)), check_overlap = TRUE, hjust = 1, vjust = 1) +
+  labs(x = "Iteration Index", y = "Criterion")
 
-# # The run may yield two models with smallest criterion. I am curious if these only happend during last step:
-# history |>
-#   dplyr::mutate(.by = step_no, smallest_criterion = selection_criterion == min(selection_criterion)) |>
-#   dplyr::summarise(.by = c(step_no, smallest_criterion), n = dplyr::n()) |>
-#   dplyr::arrange(step_no)
+# The run may yield two models with smallest criterion. I am curious if these only happend during last step:
+history |>
+  dplyr::mutate(.by = step_no, smallest_criterion = selection_criterion == min(selection_criterion)) |>
+  dplyr::summarise(.by = c(step_no, smallest_criterion), n = dplyr::n()) |>
+  dplyr::arrange(step_no)
 
-# history |>
-#   dplyr::summarise(.by = c(step_no), best_no = sum(best), min(selection_criterion))
+history |>
+  dplyr::summarise(.by = c(step_no), best_no = sum(best), min(selection_criterion))
 
-# history |>
-#   dplyr::summarise(.by = c(step_no), best_no = sum(best), aic = min(selection_criterion)) |>
-#   ggplot(aes(x = step_no, y = aic)) +
-#   geom_line()
-
-# # What does Code do if two models have smallest AIC?
-# history |>
-#   dplyr::filter(best) |>
-#   # dplyr::summarise(.by = c(step_no, formula))
-#   dplyr::mutate(
-#     mdl_index = dplyr::row_number(),
-#     .by = step_no
-#   ) |>
-#   dplyr::filter(mdl_index > 1) |>
-#   dplyr::mutate(
-#     lag_formula = dplyr::lag(formula)
-#   )
-
-# # Can find at which step what
-# history |>
-#   dplyr::filter(best) |>
-#   dplyr::mutate(
-#     mdl_index = dplyr::row_number(), .by = step_no
-#   ) |>
-#   tidyr::separate_rows(
-#     formula,
-#     sep = "\\s*\\+\\s*"
-#   )
-
-# # Add country level?
+# Can find at which step what
+history |>
+  dplyr::filter(best, step_no == max(step_no) - 1) |>
+  dplyr::mutate(
+    mdl_index = dplyr::row_number(), .by = step_no
+  ) |>
+  tidyr::separate_rows(
+    formula,
+    sep = "\\s*\\+\\s*"
+  )

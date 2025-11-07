@@ -187,3 +187,216 @@ Joining with `by = join_by(id, tstart, from)`
 == Current model formula:
  ped_status ~ transition + s(tend, by = transition, bs = "cr") + s(country_id, bs = "re") + admission_type + transition:admission_type + s(age, bs = "cr", by = transition) + ti(age, tend, bs = "cr", by = transition) + s(apache_score, bs = "cr", by = transition) + ti(apache_score, tend, bs = "cr", by = transition) + s(bmi, bs = "cr", by = transition) + ti(bmi, tend, bs = "cr", by = transition) + s(completed_mv_duration, bs = "cr", by = transition) + ti(completed_mv_duration, tend, bs = "cr", by = transition) +      n_days_low_protein_intake_d1_4 + n_days_oral_nutrition_d1_4 + n_days_propofol_d1_4 + transition:n_days_propofol_d1_4 + primary_diagnosis + transition:primary_diagnosis + sex + sex:has_completed_mv + year + transition:year + n_days_low_calorie_intake_d1_4:transition + n_days_low_calorie_intake_d1_4
 == Current criterion value [aic]:230292.914202815
+== Step Duration: 218.291141001383
+
+== Identified best model according to selection. Fitting final time to return model...
+> saveRDS(bestmodel, bestmodel_filename)
+> 
+> bestmodel <- readRDS(bestmodel_filename)
+> 
+> # Output is written into .Rout file:
+> mgcv::concurvity(bestmodel, full = TRUE)
+         para s(tend):transition1->4 s(tend):transition1->5
+worst       1              0.9999999              0.9999999
+observed  NaN              0.7648733              0.9972338
+estimate    1              0.6268597              0.6178175
+         s(tend):transition2->1 s(tend):transition2->5 s(tend):transition3->2
+worst                 0.9999999              0.9999999              1.0000000
+observed              0.9971971              0.9906578              0.9296034
+estimate              0.7057589              0.7022974              0.8483610
+         s(tend):transition3->5 s(country_id) s(age):transition1->4
+worst                 1.0000000     1.0000000             0.9284200
+observed              0.8967816     0.3050923             0.8170165
+estimate              0.8851912     0.2085867             0.4616217
+         s(age):transition1->5 s(age):transition2->1 s(age):transition2->5
+worst                0.9284407             0.9627387             0.9627309
+observed             0.8154553             0.7665141             0.7664541
+estimate             0.4618087             0.4532657             0.4531674
+         s(age):transition3->2 s(age):transition3->5
+worst                0.9175696             0.9175666
+observed             0.6797481             0.6770733
+estimate             0.3901043             0.3905853
+         ti(age,tend):transition1->4 ti(age,tend):transition1->5
+worst                      0.9026185                   0.9026272
+observed                   0.5389890                   0.6016595
+estimate                   0.3211461                   0.3209257
+         ti(age,tend):transition2->1 ti(age,tend):transition2->5
+worst                      0.9468143                   0.9468136
+observed                   0.6840130                   0.3969947
+estimate                   0.4732265                   0.4728210
+         ti(age,tend):transition3->2 ti(age,tend):transition3->5
+worst                      0.8377430                  0.83750450
+observed                   0.4957712                  0.09632823
+estimate                   0.3843841                  0.38471853
+         s(apache_score):transition1->4 s(apache_score):transition1->5
+worst                         0.9968844                      0.9968844
+observed                      0.9504660                      0.9024710
+estimate                      0.5697819                      0.5698265
+         s(apache_score):transition2->1 s(apache_score):transition2->5
+worst                         0.9989945                      0.9989946
+observed                      0.8671448                      0.8840837
+estimate                      0.5521745                      0.5526116
+         s(apache_score):transition3->2 s(apache_score):transition3->5
+worst                         0.9813920                      0.9813618
+observed                      0.8138939                      0.6737980
+estimate                      0.4952478                      0.4948823
+         ti(apache_score,tend):transition1->4
+worst                               0.9965031
+observed                            0.7255110
+estimate                            0.5740654
+         ti(apache_score,tend):transition1->5
+worst                               0.9965032
+observed                            0.8018785
+estimate                            0.5740212
+         ti(apache_score,tend):transition2->1
+worst                               0.9986971
+observed                            0.8526392
+estimate                            0.6565048
+         ti(apache_score,tend):transition2->5
+worst                               0.9986972
+observed                            0.7303673
+estimate                            0.6564932
+         ti(apache_score,tend):transition3->2
+worst                               0.9808789
+observed                            0.7973115
+estimate                            0.5995849
+         ti(apache_score,tend):transition3->5 s(bmi):transition1->4
+worst                               0.9808711             0.9915238
+observed                            0.7688626             0.8298682
+estimate                            0.5995626             0.5920792
+         s(bmi):transition1->5 s(bmi):transition2->1 s(bmi):transition2->5
+worst                0.9915230             0.9930745             0.9930740
+observed             0.8741783             0.9535943             0.9726450
+estimate             0.5920995             0.5911763             0.5912118
+         s(bmi):transition3->2 s(bmi):transition3->5
+worst                0.9380656             0.9380717
+observed             0.5894967             0.7833307
+estimate             0.5143495             0.5142474
+         ti(bmi,tend):transition1->4 ti(bmi,tend):transition1->5
+worst                      0.9917754                   0.9917753
+observed                   0.9051263                   0.8483521
+estimate                   0.7054905                   0.7052954
+         ti(bmi,tend):transition2->1 ti(bmi,tend):transition2->5
+worst                      0.9938471                   0.9938471
+observed                   0.7344806                   0.9420102
+estimate                   0.7698132                   0.7697768
+         ti(bmi,tend):transition3->2 ti(bmi,tend):transition3->5
+worst                      0.9390839                   0.9390790
+observed                   0.8254894                   0.8860615
+estimate                   0.6962362                   0.6963806
+         s(completed_mv_duration):transition1->4
+worst                                  0.9999999
+observed                               0.9908650
+estimate                               0.7494979
+         s(completed_mv_duration):transition1->5
+worst                                  0.9999999
+observed                               0.9977720
+estimate                               0.7495529
+         s(completed_mv_duration):transition2->1
+worst                                  0.9999999
+observed                               0.9263986
+estimate                               0.6990764
+         s(completed_mv_duration):transition2->5
+worst                                  0.9999999
+observed                               0.9983926
+estimate                               0.6990977
+         s(completed_mv_duration):transition3->2
+worst                                   94.86213
+observed                                 1.00000
+estimate                                 1.00000
+         s(completed_mv_duration):transition3->5
+worst                                   6.286528
+observed                                1.000000
+estimate                                1.000000
+         ti(completed_mv_duration,tend):transition1->4
+worst                                        0.9999999
+observed                                     0.9618381
+estimate                                     0.7036524
+         ti(completed_mv_duration,tend):transition1->5
+worst                                        0.9999999
+observed                                     0.9729081
+estimate                                     0.7036334
+         ti(completed_mv_duration,tend):transition2->1
+worst                                        0.9999999
+observed                                     0.5555399
+estimate                                     0.7185422
+         ti(completed_mv_duration,tend):transition2->5
+worst                                        0.9999999
+observed                                     0.9749181
+estimate                                     0.7185390
+         ti(completed_mv_duration,tend):transition3->2
+worst                                         1.739664
+observed                                      1.000000
+estimate                                      0.999987
+         ti(completed_mv_duration,tend):transition3->5
+worst                                        1.8144116
+observed                                     0.9999801
+estimate                                     0.9999870
+> 
+> # # Viz
+> # baseline_df <- data.frame(
+> #   formula = as.character(formula(baseline)),
+> #   error = "none",
+> #   selection_criterion = AIC(baseline),
+> #   step_no = 0,
+> #   addon = "baseline",
+> #   reduced = "none",
+> #   best = TRUE
+> # )
+> 
+> # history <- read.csv2("consulting05-2025-mv/code/models/model_selection/model_lookup_file.txt") |>
+> #   dplyr::mutate(selection_criterion = as.numeric(selection_criterion))
+> 
+> # history <- rbind(baseline_df, history)
+> 
+> 
+> # # Not sure why last point does not show? Maybe related to next point..
+> # ggplot(history |> dplyr::filter(best), mapping = aes(x = step_no, y = selection_criterion)) +
+> #   geom_boxplot(data = history, mapping = aes(group = step_no, y = selection_criterion)) +
+> #   geom_line(linetype = 2) +
+> #   geom_point(size = 2, color = "red") +
+> #   geom_text(mapping = aes(label = gsub("\\+", "\\+\n", addon)), check_overlap = TRUE, hjust = 1, vjust = 1) +
+> #   labs(x = "Iteration Index", y = "Criterion")
+> 
+> # # The run may yield two models with smallest criterion. I am curious if these only happend during last step:
+> # history |>
+> #   dplyr::mutate(.by = step_no, smallest_criterion = selection_criterion == min(selection_criterion)) |>
+> #   dplyr::summarise(.by = c(step_no, smallest_criterion), n = dplyr::n()) |>
+> #   dplyr::arrange(step_no)
+> 
+> # history |>
+> #   dplyr::summarise(.by = c(step_no), best_no = sum(best), min(selection_criterion))
+> 
+> # history |>
+> #   dplyr::summarise(.by = c(step_no), best_no = sum(best), aic = min(selection_criterion)) |>
+> #   ggplot(aes(x = step_no, y = aic)) +
+> #   geom_line()
+> 
+> # # What does Code do if two models have smallest AIC?
+> # history |>
+> #   dplyr::filter(best) |>
+> #   # dplyr::summarise(.by = c(step_no, formula))
+> #   dplyr::mutate(
+> #     mdl_index = dplyr::row_number(),
+> #     .by = step_no
+> #   ) |>
+> #   dplyr::filter(mdl_index > 1) |>
+> #   dplyr::mutate(
+> #     lag_formula = dplyr::lag(formula)
+> #   )
+> 
+> # # Can find at which step what
+> # history |>
+> #   dplyr::filter(best) |>
+> #   dplyr::mutate(
+> #     mdl_index = dplyr::row_number(), .by = step_no
+> #   ) |>
+> #   tidyr::separate_rows(
+> #     formula,
+> #     sep = "\\s*\\+\\s*"
+> #   )
+> 
+> # # Add country level?
+> ntry level?
+Error: unexpected symbol in "ntry level"
+Execution halted
