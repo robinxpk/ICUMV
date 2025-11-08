@@ -253,24 +253,13 @@ load_data <- function(
         add_censored_columns(censor_horizon = censor_horizon) |>
         add_days() |>
         add_booleans()
+
     if (impute){
         patient = impute_possible_mvno_transition(patient)
     }
 
     if (!is.na(bias_correction_threshold)){
-        # TODO: remove debug output
-        # debug
-        tmp1 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + bias_correction_threshold))
-        tmp2 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date > mv_discontinued_date + bias_correction_threshold))
-
-        # logic
-        patient = patient |> correct_for_bias(bias_correction_threshold)
-
-        # debug output
-        tmp1 |> View()
-        patient |> dplyr::filter(study_id %in% tmp1$study_id) |> View()  # should have mv_discontinued_date = NA
-        tmp2 |> View()
-        patient |> dplyr::filter(study_id %in% tmp2$study_id) |> View()  # should have their regular mv_discontinued_date as before
+        patient = correct_for_palliative_bias(patient, bias_correction_threshold = )
     }
 
     # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data

@@ -763,13 +763,36 @@ correct_for_bias <- function(patient, threshold) {
     # if mv_discontinued_date not NA
     #    & death_date not NA
     #    & death_date <= mv_discontinued_date + threshold  (use <= instead of < because of 'whole day' granularity in data)
-    # set mv_discontinued_date to NA
+    # set mv_discontinued_date to death_date
+    # set icu_discharge_date to death_date
 
     patient |>
         dplyr::mutate(
             mv_discontinued_date = dplyr::case_when(
                 (!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + threshold) ~ NA,
                 TRUE ~ mv_discontinued_date
+            ),
+            icu_discharge_date = dplyr::case_when(
+                (!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + threshold) ~ NA,
+                TRUE ~ icu_discharge_date
             )
         )
+}
+
+
+correct_for_paliative_bias = function(patient, bias_correction_threshold){
+    browser()
+    # TODO: remove debug output
+    # debug
+    tmp1 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + bias_correction_threshold))
+    tmp2 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date > mv_discontinued_date + bias_correction_threshold))
+
+    # logic
+    patient = patient |> correct_for_bias(bias_correction_threshold)
+
+    # debug output
+    tmp1 |> View()
+    patient |> dplyr::filter(study_id %in% tmp1$study_id) |> View()  # should have mv_discontinued_date = NA
+    tmp2 |> View()
+    patient |> dplyr::filter(study_id %in% tmp2$study_id) |> View()  # should have their regular mv_discontinued_date as before
 }
