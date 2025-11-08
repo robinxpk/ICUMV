@@ -779,6 +779,13 @@ correct_for_palliative_bias <- function(patient, threshold) {
     #   !is.na(hospital_discharge_date)
     # -> set hospital_discharge_date = NA
 
+    # (b) is not necessary: if (a) is true -> checks if icu_discharge_date is not NA, if it is not, sets NA, otherwise leaves it as NA -> no effect
+    # (c) not sure if necessary, as it requires (a) AND (b)
+
+    # -> leave both in: makes the logic easier to understand later on and will not affect the data negatively if our assumption of (b), (c) being redundant is true
+    #                   if our assumption of their redundancy is incorrect, will adjust the data to be correct
+    # -> hence no adverse effect of leaving in, but gives additional security in case I missed something when assuming their redundancy :)))
+
     patient |>
         dplyr::mutate(
             mv_discontinued_date = dplyr::case_when(
