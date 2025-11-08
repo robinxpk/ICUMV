@@ -7,7 +7,7 @@ load_data <- function(
     error_date_flag = as.Date("1111-01-01"), # Used as check for date variables. Because some dates may be NA, our assert section cannot rely on checking for NA values. Instead, we check for the error_date_flag
     censor_horizon = 60, # Number of days after which a subject is censored
     impute = TRUE, # Impute mv_discontinued_dates using Wolfgang's suggestions
-    bias_correction_threshold = 2, # Sensitivityanalysis: Set to integer denoting number of days to consider patients that died that number of days after extubation (allow for variable to set these number of days?)
+    bias_correction_threshold = NA, # Sensitivityanalysis: Set to integer denoting number of days to consider patients that died that number of days after extubation (allow for variable to set these number of days?)
     low_protein_threshold = 0.8, # Threshold for protein intake to not be considered as having low protein intake
     low_calorie_ratio_threshold = 0.7 # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
     ) {
@@ -258,6 +258,7 @@ load_data <- function(
     }
 
     if (!is.na(bias_correction_threshold)){
+        # TODO: remove debug output
         # debug
         tmp1 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + bias_correction_threshold))
         tmp2 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date > mv_discontinued_date + bias_correction_threshold))
