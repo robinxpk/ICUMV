@@ -765,29 +765,46 @@ correct_for_palliative_bias <- function(patient, threshold) {
     # (2) mv -> icu_discharge -> death
     # (3) mv -> icu_discharge -> hospital discharge -> death
 
-    # filters relevant for (1), (2), (3):
+    # (a) filters relevant for (1), (2), (3):
     #   !is.na(mv_discontinued_date)
     #   !is.na(death_date)
     #   death_date <= mv_discontinued_date + threshold
+    # -> set mv_discontinued_date = NA
 
-    # filter additionally relevant for (2), (3)
+    # (b) filter additionally relevant for (2), (3)
     #   !is.na(icu_discharge_date)
+    # -> set icu_discharge_date = NA
 
-    # filter additionally relevant only for (3)
-    #   !is.na(hospital_admission_date)
-
-    # (1)
-    # if mv_discontinued_date not NA
-    #    & death_date not NA
-    #    & death_date <= mv_discontinued_date + threshold  (use <= instead of < because of 'whole day' granularity in data)
-    # set mv_discontinued_date = NA
+    # (c) filter additionally relevant only for (3)
+    #   !is.na(hospital_discharge_date)
+    # -> set hospital_discharge_date = NA
 
     patient |>
         dplyr::mutate(
             mv_discontinued_date = dplyr::case_when(
-                (!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + threshold) ~ NA,
+                !is.na(mv_discontinued_date) &
+                    !is.na(death_date) &
+                    death_date <= mv_discontinued_date + threshold
+                    ~ NA,
                 TRUE ~ mv_discontinued_date
-            )
+            ),
+            icu_discharge_date = dplyr::case_when(
+                !is.na(mv_discontinued_date) &
+                    !is.na(death_date) &
+                    death_date <= mv_discontinued_date + threshold &
+                    !is.na(icu_discharge_date)
+                    ~ NA,
+                TRUE ~ icu_discharge_date
+            ),
+            hospital_discharge_date = dplyr::case_when(
+                !is.na(mv_discontinued_date) &
+                    !is.na(death_date) &
+                    death_date <= mv_discontinued_date + threshold &
+                    !is.na(icu_discharge_date) &
+                    !is.na(hospital_discharge_date)
+                    ~ NA,
+                TRUE ~ hospital_discharge_date
+            ),
         )
 }
 
