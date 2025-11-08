@@ -266,10 +266,6 @@ test_add_censored_columns_no_mv_discontinued_imputation <- function(patient, cen
     )
 }
 
-test_impute_mv_discontinued_dates <- function(patient) {
-    # Use type3 censoring flag to apply Wolfgang's idea of mv_discontinued imputation
-}
-
 test_add_days <- function(patient, impute, censor_horizon = 60) {
     base_row <- patient |>
         dplyr::select(!contains("orig_")) |>
@@ -1064,7 +1060,7 @@ test_impute_possible_mvno_transition <- function() {
     )
 }
 
-test_correct_for_palliative_bias = funtion(bias_correction_threshold = 2){
+test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
     # Function correct_for_palliative_bias considers patients that die within "bias_correction_threshold" number of days after being mv_discontinued
     # For those patients, we assumed that they would have died anyway and their mv_discontinued did not suggest an improved health status - quite the opposite
         # i.e. this function should only change cases that died at all (data contains controle cases that are not supposed to change)
@@ -1110,6 +1106,7 @@ test_correct_for_palliative_bias = funtion(bias_correction_threshold = 2){
         # "2007_10001", 
         # "2007_10016"
     # )
+
     unittest_data_file_path <- "consulting05-2025-mv/data/unittests/"
     before_filepath <- paste0(unittest_data_file_path, "input_test_pal_bias_correction.csv")
     after_filepath <- paste0(unittest_data_file_path, "output_test_pal_bias_correction.csv")
@@ -1182,6 +1179,11 @@ test_correct_for_palliative_bias = funtion(bias_correction_threshold = 2){
         dplyr::rename_with(~ paste0("true_", .x), -study_id)
 
     patient = correct_for_palliative_bias(patient, bias_correction_threshold)
+    patient <- patient |>
+        add_censored_columns(censor_horizon = 60) |>
+        add_days() |>
+        add_booleans()
+    patient = impute_possible_mvno_transition(patient)
 
     patient = patient |>
         dplyr::left_join(

@@ -246,6 +246,10 @@ load_data <- function(
         dplyr::filter(!study_id %in% removed_patient$study_id)
     # Remove year 2010 as possible factor from patient df
     patient$year <- droplevels(patient$year)
+    
+    if (!is.na(bias_correction_threshold)){
+        patient = correct_for_palliative_bias(patient, bias_correction_threshold)
+    }
 
     # Create own new variables
     # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
@@ -256,10 +260,6 @@ load_data <- function(
 
     if (impute){
         patient = impute_possible_mvno_transition(patient)
-    }
-
-    if (!is.na(bias_correction_threshold)){
-        patient = correct_for_palliative_bias(patient, bias_correction_threshold = )
     }
 
     # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
