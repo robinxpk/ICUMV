@@ -7,7 +7,7 @@ load_data <- function(
     error_date_flag = as.Date("1111-01-01"), # Used as check for date variables. Because some dates may be NA, our assert section cannot rely on checking for NA values. Instead, we check for the error_date_flag
     censor_horizon = 60, # Number of days after which a subject is censored
     impute = TRUE, # Impute mv_discontinued_dates using Wolfgang's suggestions
-    correct_for_bias = FALSE, # Sensitivityanalysis: Set to TRUE to consider patients that died after certain number of days (allow for variable to set these number of days?)
+    bias_correction_threshold = 2, # Sensitivityanalysis: Set to integer denoting number of days to consider patients that died that number of days after extubation (allow for variable to set these number of days?)
     low_protein_threshold = 0.8, # Threshold for protein intake to not be considered as having low protein intake
     low_calorie_ratio_threshold = 0.7 # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
     ) {
@@ -257,9 +257,20 @@ load_data <- function(
         patient = impute_possible_mvno_transition(patient)
     }
 
-    # if (correct_for_bias){
-    #     patient = bias_correction()
-    # }
+    if (!is.na(bias_correction_threshold)){
+        # debug
+        tmp1 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + bias_correction_threshold))
+        tmp2 = patient |> dplyr::filter((!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date > mv_discontinued_date + bias_correction_threshold))
+
+        # logic
+        patient = patient |> correct_for_bias(bias_correction_threshold)
+
+        # debug output
+        tmp1 |> View()
+        patient |> dplyr::filter(study_id %in% tmp1$study_id) |> View()  # should have mv_discontinued_date = NA
+        tmp2 |> View()
+        patient |> dplyr::filter(study_id %in% tmp2$study_id) |> View()  # should have their regular mv_discontinued_date as before
+    }
 
     # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
     # This is probably an error in the data. The above logic assigned a censored_type3 flag for those observations:
@@ -899,9 +910,11 @@ load_data <- function(
     assertthat::assert_that(!has_NA_in_factor_variable, msg = "The final patient_long data set contains NAs in a factor variable. This should not be the case. Instead, use factor 'missing' to replace NAs.")
 
 
-    saveRDS(patient, file = "consulting05-2025-mv/data/patient.Rds")
-    saveRDS(patient_long, file = "consulting05-2025-mv/data/patient_long.Rds")
-    saveRDS(removed_patient, file = "consulting05-2025-mv/data/removed_patient.Rds")
+    filename_suffix = ''
+    if (!is.na(bias_correction_threshold)) filename_suffix = paste0('_pall_ex_', bias_correction_threshold, 'd')
+    saveRDS(patient, file = paste0("consulting05-2025-mv/data/patient", filename_suffix, '.Rds'))
+    saveRDS(patient_long, file = paste0("consulting05-2025-mv/data/patient_long", filename_suffix, '.Rds'))
+    saveRDS(removed_patient, file = paste0("consulting05-2025-mv/data/removed_patient", filename_suffix, '.Rds'))
 
 
     # Print Info message and how many and for what reason were deleted.

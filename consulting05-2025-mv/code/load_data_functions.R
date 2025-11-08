@@ -757,3 +757,19 @@ impute_possible_mvno_transition <- function(
 
     return(patient)
 }
+
+
+correct_for_bias <- function(patient, threshold) {
+    # if mv_discontinued_date not NA
+    #    & death_date not NA
+    #    & death_date <= mv_discontinued_date + threshold  (use <= instead of < because of 'whole day' granularity in data)
+    # set mv_discontinued_date to NA
+
+    patient |>
+        dplyr::mutate(
+            mv_discontinued_date = dplyr::case_when(
+                (!is.na(mv_discontinued_date)) & (!is.na(death_date)) & (death_date <= mv_discontinued_date + threshold) ~ NA,
+                TRUE ~ mv_discontinued_date
+            )
+        )
+}
