@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit.R &
-# PID: 3201406
+# PID: 3549024
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
 
@@ -26,7 +26,13 @@ patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
     n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
   )
 patient_transitions <- create_model_df(patient_long)
-ped <- create_ped_data(patient_transitions)
+ped <- create_ped_data(patient_transitions) |> 
+  dplyr::mutate(
+    trans_1_4 = as.numeric(transition == "1->4"),
+    trans_1_5 = as.numeric(transition == "1->5"),
+    trans_2_1 = as.numeric(transition == "2->1"),
+    trans_2_5 = as.numeric(transition == "2->5")
+  )
 
 # Trying to figuring out what strata are necessary
 # The following functions creates the Schoenfeld residuals to check the PH assumption for each variable
@@ -91,9 +97,15 @@ if (refit_model) {
       s(tend, by = transition, bs = "ts", k = 20) +
 
       # --- completed MV duration main effect (per transition)
-      s(completed_mv_duration, by = transition, bs = "ts", k = 20) +
+      s(completed_mv_duration, by = trans_1_4, bs = "ts", k = 20) +
+      s(completed_mv_duration, by = trans_1_5, bs = "ts", k = 20) +
+      s(completed_mv_duration, by = trans_2_1, bs = "ts", k = 20) +
+      s(completed_mv_duration, by = trans_2_5, bs = "ts", k = 20) +
       # --- Pure interaction: time × completed MV duration (per transition)
-      ti(tend, completed_mv_duration, by = transition, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
 
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
@@ -123,7 +135,7 @@ if (refit_model) {
     discrete = TRUE,
     select   = TRUE,               # double-penalty enables near-dropping of smooths
     method   = "fREML",
-    data     = ped
+    data     = ped 
   )
 
   saveRDS(model_mgcv, file = model_mgcv_filename)
@@ -155,7 +167,10 @@ if (refit_model) {
       # bols(tend, by = completed_mv_duration, intercept = FALSE) + # beta * c * t --> Join linear effect (PH) linear deviation from PH assumption via own linear terms per transition
       # NOTE: This interaction-like call works, but I am not certain that this is what I want...
       # (bspatial(tend, completed_mv_duration, center = TRUE, df = 1) %X% bols(transition, intercept = FALSE)) + # Smooth time-varying effect by transition. Penalize deviations from join linear fit
-      bspatial(tend, completed_mv_duration, by = transition, df = 50, knots = list(tend = 20, completed_mv_duration = 20)) + # Smooth time-varying effect by transition. Penalize deviations from join linear fit
+      bspatial(tend, completed_mv_duration, by = trans_1_4, df = 50, knots = list(tend = 20, completed_mv_duration = 20)) + 
+      bspatial(tend, completed_mv_duration, by = trans_1_5, df = 50, knots = list(tend = 20, completed_mv_duration = 20)) + 
+      bspatial(tend, completed_mv_duration, by = trans_2_1, df = 50, knots = list(tend = 20, completed_mv_duration = 20)) + 
+      bspatial(tend, completed_mv_duration, by = trans_2_5, df = 50, knots = list(tend = 20, completed_mv_duration = 20)) + 
 
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
@@ -187,8 +202,8 @@ if (refit_model) {
     data = ped_mean_centered ,
     family = Binomial(link = "logit"), 
     control = boost_control(
-      mstop = 1000,
-      nu = 0.05, 
+      mstop = 5000,
+      nu = 0.1, 
       trace = FALSE
     )
   )
