@@ -788,16 +788,19 @@ correct_for_palliative_bias <- function(patient, threshold) {
     #                   if our assumption of their redundancy is incorrect (in case we missed a corner case), will adjust the data to be correct
     # -> hence no adverse effect of leaving in, but gives additional security in case I missed something when assuming their redundancy :)))
 
-    message("=== Applying palliative bias correction...\n",)
+    message("=== Applying palliative bias correction...\n")
 
     patient |>
         dplyr::mutate(
-            mv_discontinued_date = dplyr::case_when(
+            # go from most granular to least granular to not mutate mv_discontinued_date first and then do the succeeding if-else statements based on the mutated values
+            hospital_discharge_date = dplyr::case_when(
                 !is.na(mv_discontinued_date) &
                     !is.na(death_date) &
-                    death_date <= mv_discontinued_date + threshold
+                    death_date <= mv_discontinued_date + threshold &
+                    !is.na(icu_discharge_date) &
+                    !is.na(hospital_discharge_date)
                     ~ NA,
-                TRUE ~ mv_discontinued_date
+                TRUE ~ hospital_discharge_date
             ),
             icu_discharge_date = dplyr::case_when(
                 !is.na(mv_discontinued_date) &
@@ -807,14 +810,12 @@ correct_for_palliative_bias <- function(patient, threshold) {
                     ~ NA,
                 TRUE ~ icu_discharge_date
             ),
-            hospital_discharge_date = dplyr::case_when(
+            mv_discontinued_date = dplyr::case_when(
                 !is.na(mv_discontinued_date) &
                     !is.na(death_date) &
-                    death_date <= mv_discontinued_date + threshold &
-                    !is.na(icu_discharge_date) &
-                    !is.na(hospital_discharge_date)
+                    death_date <= mv_discontinued_date + threshold
                     ~ NA,
-                TRUE ~ hospital_discharge_date
+                TRUE ~ mv_discontinued_date
             ),
         )
 }

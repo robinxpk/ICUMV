@@ -1,3 +1,4 @@
+setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/load_data_config.R")
 source("consulting05-2025-mv/code/load_data_functions.R")
 
@@ -1060,7 +1061,7 @@ test_impute_possible_mvno_transition <- function() {
     )
 }
 
-test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
+test_correct_for_palliative_bias = function(){
     # Function correct_for_palliative_bias considers patients that die within "bias_correction_threshold" number of days after being mv_discontinued
     # For those patients, we assumed that they would have died anyway and their mv_discontinued did not suggest an improved health status - quite the opposite
         # i.e. this function should only change cases that died at all (data contains controle cases that are not supposed to change)
@@ -1162,7 +1163,9 @@ test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
         ) |>
         dplyr::rename_with(~ paste0("true_", .x), -study_id)
 
+    patient |> dplyr::select('study_id', contains('_date')) |> View()
     patient = correct_for_palliative_bias(patient, threshold = 2)
+    patient |> dplyr::select('study_id', contains('_date')) |> View()
 
     patient = patient |>
         dplyr::left_join(
@@ -1220,7 +1223,7 @@ test_add_censored_columns_no_mv_discontinued_imputation(patient)
 test_add_days(patient, impute = FALSE)
 test_add_booleans(patient, impute = FALSE)
 test_impute_possible_mvno_transition()
-test_correct_for_palliative_bias(bias_correction_threshold = 2)
+test_correct_for_palliative_bias()
 
 # Wenn cens, dann danach keine events mehr
 # ! assertthat case einbauen / unittest
