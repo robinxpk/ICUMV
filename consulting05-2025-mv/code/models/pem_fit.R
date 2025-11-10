@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit.R &
-# PID: 3549024
+# PID: 3661341
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
 
@@ -13,7 +13,7 @@ source("consulting05-2025-mv/code/models/function.R")
 refit_baseline <- TRUE
 refit_model <- TRUE
 baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
-model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv"
+model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 model_mboost_filename = "consulting05-2025-mv/code/models/dumps/model_mboost.Rds"
 cvm_mboost_filename = "consulting05-2025-mv/code/models/dumps/cvm_mboost.Rds"
 
@@ -92,20 +92,44 @@ if (refit_model) {
   # Fit model:
   model_mgcv <- mgcv::bam(
     ped_status ~ 
+      #   transition    transition_label
+      # 1       1->4 hospital->discharge
+      # 2       1->5     hospital->death
+      # 3       2->1     mv:no->hospital
+      # 4       2->5        mv:no->death
+      # 5       3->2       mv:yes->mv:no
+      # 6       3->5       mv:yes->death
       transition +          # parametric main effect
       # --- Time main effect (per transition)
       s(tend, by = transition, bs = "ts", k = 20) +
 
       # --- completed MV duration main effect (per transition)
-      s(completed_mv_duration, by = trans_1_4, bs = "ts", k = 20) +
-      s(completed_mv_duration, by = trans_1_5, bs = "ts", k = 20) +
-      s(completed_mv_duration, by = trans_2_1, bs = "ts", k = 20) +
-      s(completed_mv_duration, by = trans_2_5, bs = "ts", k = 20) +
+      # History - completed_mv_duration:
+      # 1) pem_fit_3rd: Allowed smooth effect of completed_mv_duration by transition. EDF suggest linear fit, so we include linearly
+      # s(completed_mv_duration, by = trans_1_4, bs = "ts", k = 20) +
+      # s(completed_mv_duration, by = trans_1_5, bs = "ts", k = 20) +
+      # s(completed_mv_duration, by = trans_2_1, bs = "ts", k = 20) +
+      # s(completed_mv_duration, by = trans_2_5, bs = "ts", k = 20) +
+      # Approach: Fit linear effect and allow transition specific deviation --> Basically same model, but interpretable
+      completed_mv_duration + 
+      I(completed_mv_duration * trans_1_4) + 
+      I(completed_mv_duration * trans_1_5) + 
+      I(completed_mv_duration * trans_2_1) + 
+      I(completed_mv_duration * trans_2_5) + 
+
       # --- Pure interaction: time × completed MV duration (per transition)
-      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
-      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
-      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
-      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
+      # History - tensor tend x completed_mv_duration: 
+      # 1) pem_fit_3rd: [Same model as history - completed_mv_duration 1)]
+        # For ti(tend,completed_mv_duration):trans_2_1, EDFs are 9.007e+00 
+      # ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
+      # ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
+      # ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
+      # ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
+      # Approach: Allow for more flexibility
+      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(20,20)) +
+      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(20,20)) +
+      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(20,20)) +
+      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(20,20)) +
 
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
@@ -202,7 +226,7 @@ if (refit_model) {
     data = ped_mean_centered ,
     family = Binomial(link = "logit"), 
     control = boost_control(
-      mstop = 5000,
+      mstop = 10000,
       nu = 0.1, 
       trace = FALSE
     )
