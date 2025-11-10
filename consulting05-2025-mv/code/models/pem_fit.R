@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit.R &
-# PID: 3661341
+# PID: 3887996
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
 
@@ -110,8 +110,8 @@ if (refit_model) {
       # s(completed_mv_duration, by = trans_1_5, bs = "ts", k = 20) +
       # s(completed_mv_duration, by = trans_2_1, bs = "ts", k = 20) +
       # s(completed_mv_duration, by = trans_2_5, bs = "ts", k = 20) +
-      # Approach: Fit linear effect and allow transition specific deviation --> Basically same model, but interpretable
-      completed_mv_duration + 
+      # 2) Fit transition specific linear effect 
+      # ! Do not include completed_mv_duration as overall linear effect to make sure mv:yes->... transitions are excluded
       I(completed_mv_duration * trans_1_4) + 
       I(completed_mv_duration * trans_1_5) + 
       I(completed_mv_duration * trans_2_1) + 
@@ -126,6 +126,8 @@ if (refit_model) {
       # ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
       # ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
       # Approach: Allow for more flexibility
+      # ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(20,20)) +
+      # Same as for linear term: Include once without stratification for reference cateogry
       ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(20,20)) +
       ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(20,20)) +
       ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(20,20)) +
@@ -163,7 +165,9 @@ if (refit_model) {
   )
 
   saveRDS(model_mgcv, file = model_mgcv_filename)
+}
 
+if (refit_model) {
   # Fit model using mboost
   # Specifically use intercept in model (Like mboost paper p.20) --> !!!!! Remove intercept from all baselearner!
   ped_mean_centered = ped |> 
