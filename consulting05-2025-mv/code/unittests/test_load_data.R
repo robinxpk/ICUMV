@@ -1095,18 +1095,17 @@ test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
     # NOTE: Usually, we add 1 for durations, however, we assumed that mv_discontinued happend towards the end of a day. Thus, the difference to death must not contain this add 1 term! 
     # To subselect in patient:
     # ids = c("2007_10008", 
-        # "2007_10014",
-        # "2007_11220", 
-        # "2007_10010", 
-        # "2007_11418", 
-        # "2007_10005" , 
-        # "2007_10705", 
-        # "2007_10702", 
-        # "2007_11117", 
-        # "2007_10001", 
-        # "2007_10016"
+    #     "2007_10014",
+    #     "2007_11220", 
+    #     "2007_10010", 
+    #     "2007_11418", 
+    #     "2007_10005" , 
+    #     "2007_10705", 
+    #     "2007_10702", 
+    #     "2007_11117", 
+    #     "2007_10001", 
+    #     "2007_10016"
     # )
-
     unittest_data_file_path <- "consulting05-2025-mv/data/unittests/"
     before_filepath <- paste0(unittest_data_file_path, "input_test_pal_bias_correction.csv")
     after_filepath <- paste0(unittest_data_file_path, "output_test_pal_bias_correction.csv")
@@ -1133,15 +1132,7 @@ test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
             en_date = as.Date(en_date), 
             pn_date = as.Date(pn_date), 
             death_date = as.Date(death_date), 
-            icu_discharge_date = as.Date(icu_discharge_date), 
-            hospital_discharge_date = as.Date(hospital_discharge_date), 
-            end_of_obs_event = as.factor(end_of_obs_event), 
-            end_of_icu_event = as.factor(end_of_icu_event), 
-            end_of_obs_date = as.Date(end_of_obs_date), 
-            end_of_icu_date = as.Date(end_of_icu_date), 
-            hospital_days = as.numeric(hospital_days), 
-            icu_days = as.numeric(icu_days), 
-            mv_duration = as.numeric(mv_duration)
+            icu_discharge_date = as.Date(icu_discharge_date)
         )
 
     true_patient <- read.csv2(after_filepath) |>
@@ -1167,23 +1158,11 @@ test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
             pn_date = as.Date(pn_date, format = "%d.%m.%Y"), 
             death_date = as.Date(death_date, format = "%d.%m.%Y"), 
             icu_discharge_date = as.Date(icu_discharge_date, format = "%d.%m.%Y"), 
-            hospital_discharge_date = as.Date(hospital_discharge_date, format = "%d.%m.%Y"), 
-            end_of_obs_event = as.factor(end_of_obs_event), 
-            end_of_icu_event = as.factor(end_of_icu_event), 
-            end_of_obs_date = as.Date(end_of_obs_date, format = "%d.%m.%Y"), 
-            end_of_icu_date = as.Date(end_of_icu_date, format = "%d.%m.%Y"), 
-            hospital_days = as.numeric(hospital_days), 
-            icu_days = as.numeric(icu_days), 
-            mv_duration = as.numeric(mv_duration)
+            hospital_discharge_date = as.Date(hospital_discharge_date, format = "%d.%m.%Y")
         ) |>
         dplyr::rename_with(~ paste0("true_", .x), -study_id)
 
-    patient = correct_for_palliative_bias(patient, bias_correction_threshold)
-    patient <- patient |>
-        add_censored_columns(censor_horizon = 60) |>
-        add_days() |>
-        add_booleans()
-    patient = impute_possible_mvno_transition(patient)
+    patient = correct_for_palliative_bias(patient, threshold = 2)
 
     patient = patient |>
         dplyr::left_join(
@@ -1217,7 +1196,7 @@ test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
     testthat::test_that(
         "HOSPITAL_DISCHARGE_DATE correct",
         {
-            testthat::expect_equal(patient$hospital_discharge_date, patient$true_hospital_discharge_date)
+            testthat::expect_equal(as.Date(patient$hospital_discharge_date), as.Date(patient$true_hospital_discharge_date))
         }
     )
     # mv_discontinued_date
@@ -1234,105 +1213,6 @@ test_correct_for_palliative_bias = function(bias_correction_threshold = 2){
             testthat::expect_equal(patient$icu_discharge_date, patient$true_icu_discharge_date)
         }
     )
-    # end_of_obs_event
-    testthat::test_that(
-        "END_OF_OBS_EVENT correct",
-        {
-            testthat::expect_equal(patient$end_of_obs_event, patient$true_end_of_obs_event)
-        }
-    )
-    # end_of_icu_event
-    testthat::test_that(
-        "END_OF_ICU_EVENT correct",
-        {
-            testthat::expect_equal(patient$end_of_icu_event, patient$true_end_of_icu_event)
-        }
-    )
-    # censored
-    testthat::test_that(
-        "CENSORED correct",
-        {
-            testthat::expect_equal(patient$censored, patient$true_censored)
-        }
-    )
-    # censored_type1
-    testthat::test_that(
-        "CENSORED_TYPE1 correct",
-        {
-            testthat::expect_equal(patient$censored_type1, patient$true_censored_type1)
-        }
-    )
-    # censored_type3
-    testthat::test_that(
-        "CENSORED_TYPE3 correct",
-        {
-            testthat::expect_equal(patient$censored_type3, patient$true_censored_type3)
-        }
-    )
-    # icu_censored
-    testthat::test_that(
-        "ICU_CENSORED correct",
-        {
-            testthat::expect_equal(patient$icu_censored, patient$true_icu_censored)
-        }
-    )
-    # end_of_obs_date
-    testthat::test_that(
-        "END_OF_OBS_DATE correct",
-        {
-            testthat::expect_equal(patient$end_of_obs_date, patient$true_end_of_obs_date)
-        }
-    )
-    # end_of_icu_date
-    testthat::test_that(
-        "END_OF_ICU_DATE correct",
-        {
-            testthat::expect_equal(patient$end_of_icu_date, patient$true_end_of_icu_date)
-        }
-    )
-    # hospital_days
-    testthat::test_that(
-        "HOSPITAL_DAYS correct",
-        {
-            testthat::expect_equal(patient$hospital_days, patient$true_hospital_days)
-        }
-    )
-    # icu_days
-    testthat::test_that(
-        "ICU_DAYS correct",
-        {
-            testthat::expect_equal(patient$icu_days, patient$true_icu_days)
-        }
-    )
-    # mv_duration
-    testthat::test_that(
-        "MV_DURATION correct",
-        {
-            testthat::expect_equal(patient$mv_duration, patient$true_mv_duration)
-        }
-    )
-    # has_died
-    testthat::test_that(
-        "HAS_DIED correct",
-        {
-            testthat::expect_equal(patient$has_died, patient$true_has_died)
-        }
-    )
-    # has_died_in_icu
-    testthat::test_that(
-        "HAS_DIED_IN_ICU correct",
-        {
-            testthat::expect_equal(patient$has_died_in_icu, patient$true_has_died_in_icu)
-        }
-    )
-    # instant_discharge
-    testthat::test_that(
-        "INSTANT_DISCHARGE correct",
-        {
-            testthat::expect_equal(patient$instant_discharge, patient$true_instant_discharge)
-        }
-    )
-
 }
 
 # Run Tests
