@@ -16,7 +16,7 @@ libs = c(
     "ggrepel", # Used in plots to avoid overlapping text labels
     "testthat", # For unit testing
     "DIZtools", # To evaluate NA == NA to TRUE
-    "gamboostLSS",
+    # "gamboostLSS",
     "mboost",
     "gratia", # For fitted smooth terms
     # "BayesLCA", # Package for LCA
