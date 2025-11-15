@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/code_robin.R &
-# PID: 1706482
+# PID: 1903320
 ####################################
 # Load data section
 ####################################
@@ -465,7 +465,7 @@ print(dgp$formula)
 # Original df:
 ped |> dplyr::filter(tstart == 0) |> nrow()
 # --- sim
-initial_size = 1000
+initial_size = 100000
 rows = sample.int(nrow(patient), size = initial_size, replace = TRUE)
 ids = patient$study_id[rows]
 
