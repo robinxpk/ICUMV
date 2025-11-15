@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/code_robin.R &
-# PID: 1696169
+# PID: 1706482
 ####################################
 # Load data section
 ####################################
@@ -462,7 +462,10 @@ model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 dgp = readRDS(model_mgcv_filename)
 print(dgp$formula)
 
-initial_size = 10
+# Original df:
+ped |> dplyr::filter(tstart == 0) |> nrow()
+# --- sim
+initial_size = 1000
 rows = sample.int(nrow(patient), size = initial_size, replace = TRUE)
 ids = patient$study_id[rows]
 
@@ -506,35 +509,48 @@ transitions = list(
     "1" = c("1->4", "1->5")
 )
 
-run_sim = function(sample, dgp, transitions, debug = FALSE, censoring_horizon = 57, absorbing_states = c("4", "5")){
+run_sim = function(subsample, dgp, transitions, debug = FALSE, censoring_horizon = 57, absorbing_states = c("4", "5")){
     # ! Nutze tend als Zeit Index, daher:
     # Wenn event passiert, dann muss ped_status für die jeweilige iteration auf 1 gesetzt werden, da die sim sich auf (tstart, tend] bezieht 
-    if (max(sample$tend) == censoring_horizon + 1) return(data.frame())
+    if (max(subsample$tend) == censoring_horizon + 1) return(data.frame())
 
-    initial_sample_names = names(sample)
+    initial_sample_names = names(subsample)
 
     # Check if incoming sample contains subjects that transitions to absobing state 
-    absorbed_ids = sample |> 
+    absorbed_ids = subsample |> 
         dplyr::filter(current_state %in% absorbing_states) |>
         dplyr::pull(id)
-    # absorbed_df = sample |> dplyr::select(initial_sample_names) |> dplyr::filter(id %in% absorbed_ids) |> dplyr::mutate(tend = tend - 1, ped_status = 1)
     absorbed_df = data.frame()
-    sample = sample |> dplyr::filter(! id %in% absorbed_ids)
+    subsample = subsample |> dplyr::filter(! id %in% absorbed_ids)
     # If all subjects transitioned to an absorbing state, return absorbed_df
-    if (nrow(sample) == 0) return(absorbed_df)
+    if (nrow(subsample) == 0) return(absorbed_df)
 
     # For every ID, check the current state and extract the possible transitions by extending the df by one row for each poissble transitions
-    sample$transition = unlist(lapply(transitions[sample$current_state], paste0, collapse = ";"), use.names = FALSE)
+    subsample$transition = unlist(lapply(transitions[subsample$current_state], paste0, collapse = ";"), use.names = FALSE)
     # Now, separate rows by using these transitions to obtain one row per allowed transition which we can feed in the model
-    sample = sample |> 
+    subsample = subsample |> 
         tidyr::separate_rows(
             transition , sep = ";"
         ) 
     # Using the model, get cause specific hazards (bc transition is used as covariate):
-    sample = sample |> 
-        dplyr::mutate(hazard_specific = predict(dgp, newdata = sample, type = "response"))
+    subsample = subsample |> 
+        dplyr::mutate(
+            trans_1_4 = as.numeric(transition == "1->4"),
+            trans_1_5 = as.numeric(transition == "1->5"),
+            trans_2_1 = as.numeric(transition == "2->1"),
+            trans_2_5 = as.numeric(transition == "2->5")
+        ) |> 
+        dplyr::mutate(hazard_specific = predict(dgp, newdata = subsample, type = "response")) |> 
+        # Replace all with 0 again to not worry about "unique" not working
+        dplyr::mutate(
+            trans_1_4 = 0,
+            trans_1_5 = 0,
+            trans_2_1 = 0,
+            trans_2_5 = 0
+        ) 
 
-    has_transition_df = sample |> 
+
+    has_transition_df = subsample |> 
         dplyr::summarise(.by = id, hazard_all = sum(hazard_specific)) 
 
     has_transition_df = has_transition_df |> 
@@ -543,26 +559,36 @@ run_sim = function(sample, dgp, transitions, debug = FALSE, censoring_horizon = 
             has_transition = unif <= hazard_all
         ) 
 
-    if (debug) has_transition_df[c(1, 2), "has_transition"] = TRUE
+    if (debug) has_transition_df[c(1, 2), "has_transition"] = c(FALSE, TRUE)
 
     if (!any(has_transition_df$has_transition)) {
         # If no transitions took place, run next day
-        sample = dplyr::bind_rows(
-            sample |> dplyr::select(initial_sample_names) |> unique() |> dplyr::mutate(ped_status = 0),
+        subsample = dplyr::bind_rows(
+            subsample |> dplyr::select(initial_sample_names) |> unique() |> 
+                dplyr::mutate(
+                    ped_status = 0,
+                    tstart = tend - 1, 
+                    transition = paste0(current_state, "->", current_state), 
+                    # This is not necessary, but it triggers me that the output is so odd if this is not included:
+                    trans_1_4 = as.numeric(transition == "1->4"),
+                    trans_1_5 = as.numeric(transition == "1->5"),
+                    trans_2_1 = as.numeric(transition == "2->1"),
+                    trans_2_5 = as.numeric(transition == "2->5")
+                ) |> dplyr::select(-current_state),
             run_sim(
-                sample = sample |> dplyr::mutate(tend = tend + 1) |> dplyr::select(initial_sample_names) |> unique(),
+                subsample = subsample |> dplyr::mutate(tend = tend + 1) |> dplyr::select(initial_sample_names) |> unique(),
                 dgp = dgp, 
                 transitions = transitions,
                 censoring_horizon = censoring_horizon,
                 absorbing_states = absorbing_states
             )
         )
-        return(dplyr::bind_rows(sample, absorbed_df))
+        return(dplyr::bind_rows(subsample, absorbed_df))
     }
 
-    sample$possible_to_state = sub(pattern = "(.*)->", replacement = "", sample$transition)
-    has_transition_df = sample |> 
-        dplyr::filter(id %in% has_transition_df$id) |> 
+    subsample$possible_to_state = sub(pattern = "(.*)->", replacement = "", subsample$transition)
+    has_transition_df = subsample |> 
+        dplyr::filter(id %in% has_transition_df[has_transition_df$has_transition, ]$id) |> 
         dplyr::summarise(.by = c(id, possible_to_state, hazard_specific)) |> 
         dplyr::left_join(has_transition_df, by = "id") |> 
         dplyr::mutate(
@@ -572,20 +598,33 @@ run_sim = function(sample, dgp, transitions, debug = FALSE, censoring_horizon = 
             to_state = sample(possible_to_state, size = 1, prob = conditional_hazard_specific)
         )  
     
-    sample = sample |> 
+    subsample = subsample |> 
         dplyr::filter(! id %in% absorbed_ids) |> 
         dplyr::left_join(
             has_transition_df |> dplyr::select(id, to_state) |> unique(), 
             by = "id"
         ) |> 
+        dplyr::mutate(to_state = dplyr::if_else(is.na(to_state), current_state, to_state)) |> 
         dplyr::select(initial_sample_names, to_state) |> 
         unique() 
 
-    sample = dplyr::bind_rows(
+    subsample = dplyr::bind_rows(
         # Interval [tend - 1, tend) 
-        sample |> dplyr::mutate(current_state = to_state) |> dplyr::select(initial_sample_names) |> dplyr::mutate(ped_status = 1),
+        subsample |> 
+            dplyr::mutate(
+                tstart = tend - 1, 
+                transition = paste0(current_state, "->", to_state), 
+                ped_status = as.numeric(current_state != to_state),
+                current_state = to_state, 
+                # This is not necessary, but it triggers me that the output is so odd if this is not included:
+                trans_1_4 = as.numeric(transition == "1->4"),
+                trans_1_5 = as.numeric(transition == "1->5"),
+                trans_2_1 = as.numeric(transition == "2->1"),
+                trans_2_5 = as.numeric(transition == "2->5")
+            ) |> 
+            dplyr::select(-c(to_state, current_state)),
         run_sim(
-            sample = sample |> 
+            subsample = subsample |> 
                 dplyr::mutate(
                     completed_mv_duration = dplyr::if_else(current_state == "3" & to_state == "2", tend, completed_mv_duration), 
                     tend = tend + 1, 
@@ -597,13 +636,21 @@ run_sim = function(sample, dgp, transitions, debug = FALSE, censoring_horizon = 
             absorbing_states = absorbing_states
         )
     )
-    return(dplyr::bind_rows(sample, absorbed_df))
+    return(dplyr::bind_rows(subsample, absorbed_df))
 }
 
 sim = run_sim(
-    sample = subsample, dgp = dgp, transitions = transitions,
+    subsample = subsample, dgp = dgp, transitions = transitions,
     debug = FALSE, censoring_horizon = 57, absorbing_states = c("4", "5")
 ) |> 
     dplyr::arrange(id, tend)
+
+# Check that ped_status only 1 if transition and that only 1 transition took place
+sim |> 
+    dplyr::filter(ped_status == 1) |> 
+    dplyr::summarise(.by = c(id, ped_status, transition), n = dplyr::n())
+
+# Check that tend only once per subject
+sim |> dplyr::summarise(.by = c(id, tend), n = dplyr::n())
 
 saveRDS(sim, "sim_data.Rds")
