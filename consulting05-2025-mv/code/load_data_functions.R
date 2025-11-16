@@ -790,11 +790,15 @@ correct_for_palliative_bias <- function(patient, threshold) {
 
     message("=== Applying palliative bias correction...")
 
-    n_patients = patient |> dplyr::filter(!is.na(mv_discontinued_date) & !is.na(death_date) & death_date <= mv_discontinued_date + threshold) |> nrow()
-    cat('adjusted patients:', n_patients, '\n')
-
-    patient |>
+    patient = patient |>
         dplyr::mutate(
+            palliative_extubation = dplyr::case_when(
+                !is.na(mv_discontinued_date) &
+                    !is.na(death_date) &
+                    death_date <= mv_discontinued_date + threshold
+                    ~ TRUE,
+                TRUE ~ FALSE
+            ),
             # go from most granular to least granular to not mutate mv_discontinued_date first and then do the succeeding if-else statements based on the mutated values
             hospital_discharge_date = dplyr::case_when(
                 !is.na(mv_discontinued_date) &
@@ -821,4 +825,8 @@ correct_for_palliative_bias <- function(patient, threshold) {
                 TRUE ~ mv_discontinued_date
             ),
         )
+    
+    cat('adjusted patients:', sum(patient$palliative_extubation), '\n')
+
+    patient
 }

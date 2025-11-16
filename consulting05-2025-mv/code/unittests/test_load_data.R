@@ -1165,7 +1165,7 @@ test_correct_for_palliative_bias = function(){
 
     patient |> dplyr::select('study_id', contains('_date')) |> View()
     patient = correct_for_palliative_bias(patient, threshold = 2)
-    patient |> dplyr::select('study_id', contains('_date')) |> View()
+    patient |> dplyr::select('study_id', contains('_date'), palliative_extubation) |> View()
 
     patient = patient |>
         dplyr::left_join(
