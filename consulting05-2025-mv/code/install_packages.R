@@ -19,6 +19,7 @@ libs = c(
     # "gamboostLSS",
     "mboost",
     "gratia", # For fitted smooth terms
+    "discSurv", # For discrete survival (i.e. residual caclulation)
     # "BayesLCA", # Package for LCA
     "GGally",
     "withr", # To securely open files and write content (used for logging)
