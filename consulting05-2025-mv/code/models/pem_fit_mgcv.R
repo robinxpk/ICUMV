@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit_mgcv.R &
-# PID: 1283083
+# PID: 2918919
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
 
@@ -107,16 +107,16 @@ if (refit_model) {
       # --- completed MV duration main effect (per transition)
       # History - completed_mv_duration:
       # 1) pem_fit_3rd: Allowed smooth effect of completed_mv_duration by transition. EDF suggest linear fit, so we include linearly
-      # s(completed_mv_duration, by = trans_1_4, bs = "ts", k = 20) +
-      # s(completed_mv_duration, by = trans_1_5, bs = "ts", k = 20) +
-      # s(completed_mv_duration, by = trans_2_1, bs = "ts", k = 20) +
-      # s(completed_mv_duration, by = trans_2_5, bs = "ts", k = 20) +
+      s(completed_mv_duration, by = trans_1_4, bs = "cr", k = 10) +
+      s(completed_mv_duration, by = trans_1_5, bs = "cr", k = 10) +
+      s(completed_mv_duration, by = trans_2_1, bs = "cr", k = 10) +
+      s(completed_mv_duration, by = trans_2_5, bs = "cr", k = 10) +
       # 2) Fit transition specific linear effect 
       # ! Do not include completed_mv_duration as overall linear effect to make sure mv:yes->... transitions are excluded
-      I(completed_mv_duration * trans_1_4) + 
-      I(completed_mv_duration * trans_1_5) +
-      I(completed_mv_duration * trans_2_1) + 
-      I(completed_mv_duration * trans_2_5) + 
+      # I(completed_mv_duration * trans_1_4) + 
+      # I(completed_mv_duration * trans_1_5) +
+      # I(completed_mv_duration * trans_2_1) + 
+      # I(completed_mv_duration * trans_2_5) + 
 
       # --- Pure interaction: time × completed MV duration (per transition)
       # History - tensor tend x completed_mv_duration: 
@@ -129,17 +129,17 @@ if (refit_model) {
       # Approach: Allow for more flexibility
       # ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(20,20)) +
       # Same as for linear term: Include once without stratification for reference cateogry
-      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("cr","cr"), k = c(20,20)) +
-      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("cr","cr"), k = c(20,20)) +
-      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("cr","cr"), k = c(20,20)) +
-      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("cr","cr"), k = c(20,20)) +
+      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
 
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
 
       # s(apache_score, by = transition, bs = "ts", k = 10) +
-      # ti(tend, apache_score, by = transition, bs = c("ts","ts"), k = c(10,10)) +
       s(apache_score, by = transition, bs = "cr", k = 10) + 
+      ti(tend, apache_score, by = transition, bs = c("ts","ts"), k = c(10,10)) +
       s(age,          by = transition, bs = "cr", k = 10) +
       s(bmi,          by = transition, bs = "cr", k = 10) +
 
@@ -164,7 +164,7 @@ if (refit_model) {
     ,
     family   = binomial(),          
     discrete = TRUE,
-    select   = TRUE,               # double-penalty enables near-dropping of smooths
+    # select   = TRUE,               # double-penalty enables near-dropping of smooths
     method   = "fREML",
     data     = ped 
   )

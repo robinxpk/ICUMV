@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_result_analysis.R &
-# PID: 114965
+# PID: 3005085
       #  transition     transition_label      events
       #  1->4           hospital->discharge     7945
       #  1->5           hospital->death          924
@@ -10,6 +10,7 @@
 library(mboost)
 library(survival)
 library(ggplot2)
+setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
 plot_dir = "consulting05-2025-mv/code/models/dumps/"
@@ -37,23 +38,23 @@ ped <- create_ped_data(patient_transitions) |>
 
 mdl = readRDS(model_mgcv_filename)
 
-summary(mdl, re.test = FALSE)
+summary(mdl)
 
+all_smooth_effects = gratia::smooth_estimates(mdl) 
 print(unique(all_smooth_effects$.smooth))
 gratia::draw(mdl, select = "s(tend)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "s_tend.png"))
 gratia::draw(mdl, select = "ti(tend,completed_mv_duration)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "ti_tend_mv.png"))
 gratia::draw(mdl, select = "s(apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_apache.png"))
-gratia::draw(mdl, select = "ti(tend,apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "ti_tend_apache.png"))
+# gratia::draw(mdl, select = "ti(tend,apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "ti_tend_apache.png"))
 gratia::draw(mdl, select = "s(age)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_age.png"))
 gratia::draw(mdl, select = "s(bmi)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_bmi.png"))
 gratia::draw(mdl, select = "s(country_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_country.png"))
 gratia::draw(mdl, select = "s(icu_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_icu.png"))
 
 
-print(mdl$contrast)
-print(mdl$sp)
+# print(mdl$contrast)
+# print(mdl$sp)
 # Plot using gratia -- NOTE: Gratia is on link level
-all_smooth_effects = gratia::smooth_estimates(mdl) 
 ri_df = ped |> 
   dplyr::summarise(.by = c(country_id, icu_id, transition)) |> 
   dplyr::arrange(country_id) |> 
@@ -119,10 +120,9 @@ average_ndf_for_extreme_icu_ids = extreme_icu_id |>
     by = "transition"
   )
 
-ndf_usual = ndf_usual |> 
-  dplyr::bind_rows(
-    average_ndf_for_extreme_icu_ids,
-    id = "origin"
+ndf_usual = dplyr::bind_rows(
+    ndf_usual,
+    average_ndf_for_extreme_icu_ids
   )
 
 # Plots based on averages and references
@@ -151,19 +151,15 @@ saveRDS(plot_usual_df, paste0(plot_dir, "plot_usual_df.Rds"))
     # Number of transition specific estimates; use EDFs for smooth terms
     # Number of global estimates in model (like year)   
   # --> Thus "conservative"
-data.frame(
-
-)
-
 
 label_info <- ped |>
   dplyr::summarise(
     .by = c(transition_label, transition),
     n = dplyr::n(),
-  ) |>
-  dplyr::left_join(
+  ) 
+  # dplyr::left_join(
 
-  )
+  # )
 
     # events = sum(ped_status),
     # ratio = events / n,
