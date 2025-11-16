@@ -316,12 +316,19 @@ create_ped_data <- function(patient_transitions) {
             patient_transitions |> dplyr::select(transition, transition_label) |> unique()
         )
     ped$transition <- factor(ped$transition, levels = unique(ped$transition))
-    ped <- ped |> dplyr::mutate(
-        from_mvno = as.factor(startsWith(as.character(transition_label), "mv:no")), 
-        has_completed_mv = as.factor(completed_mv_duration > 0)
-    )
+    ped <- ped |> 
+        dplyr::mutate(
+            from_mvno = as.factor(startsWith(as.character(transition_label), "mv:no")), 
+            has_completed_mv = as.factor(completed_mv_duration > 0)
+        ) |> 
+        dplyr::mutate(
+            trans_1_4 = as.numeric(transition == "1->4"),
+            trans_1_5 = as.numeric(transition == "1->5"),
+            trans_2_1 = as.numeric(transition == "2->1"),
+            trans_2_5 = as.numeric(transition == "2->5")
+        )
 
-    return(ped)
+    return(ped |> dplyr::arrange(id, tstart))
 }
 
 
@@ -837,7 +844,7 @@ create_lookup_df <- function(model_lookup_filepath, return_formula_as_string = F
         lookup_df$formula <- lapply(
             lookup_df$formula,
             as.formula
-        )
+        )                   
     }
 
     return(lookup_df)
@@ -867,4 +874,107 @@ load_model_fit <- function(formula, lookup_df) {
             # There should never be multiple model fits, but use head to ensure running w/o failure
             head(1)
     )
+}
+
+
+
+
+create_ped_from_sim = function(
+  sim_data, 
+  event_by_state = list(
+    "2" = "mv_discontinued",
+    "4" = "hospital_discharge", 
+    "1" = "icu_discharge",
+    "5" = "death"
+  )
+){
+    # Function to put simulated data into patient_long format, i.e. 
+  # To copy patient_long structure correctly, an initial "event" at time = 0 is necessary:
+  zero_row_for_insertion = sim_data |> 
+    dplyr::group_by(id) |> 
+    dplyr::filter(tstart == 0) |> 
+    dplyr::ungroup() |> 
+    dplyr::mutate(event_type = "mv_start", .after = tend) |> 
+    dplyr::select(study_id = id, icu_id, country_id, time = tstart, transition, dplyr::everything(), - c(transition, tend)) 
+
+  # Split transition column in from and to column
+  # NOTE: Assume that time when transition takes place is at tend
+  working_df = sim_data |> 
+    dplyr::select(study_id = id, icu_id, country_id, time = tend, transition, dplyr::everything()) |> 
+    tidyr::separate(transition, sep = "->", into = c("from", "to")) 
+
+  # Grab event names based on state patient transitions to
+  working_df = working_df |> 
+    dplyr::filter(from != to) |> 
+    # NOTE: At this point, completed_mv_duration is 0, so we grab max value as completed_mv_duration is constant if non-zero
+    dplyr::mutate(.by = study_id, completed_mv_duration = max(completed_mv_duration)) |> 
+    dplyr::mutate(.after = to, event_type = as.factor(unlist(event_by_state[as.character(to)], use.names = FALSE))) |> 
+    dplyr::select(-c(from, to, tstart))
+
+  sim_long = dplyr::bind_rows(working_df, zero_row_for_insertion) |> 
+      dplyr::arrange(study_id, time) |> 
+      dplyr::select(-ped_status)
+
+  sim_transitions = create_model_df(sim_long)
+
+  ped_sim <- create_ped_data(sim_transitions) 
+
+  return(ped_sim)
+}
+
+
+calc_martingale_resid = function(
+  model, 
+  ped_data,
+  # If model was not fitted to the given data, refit the model to determine the residuals
+  # Then use the model$formula to refit
+  refit_model = FALSE
+){
+  if (refit_model){
+    message("Refitting model...")
+    model = mgcv::bam(
+      formula = model$formula,
+      family   = binomial(),          
+      discrete = TRUE,
+      method   = "fREML",
+      data     = ped_data
+    )
+    message("Model fitted. Proceeding...")
+  }
+
+  # Following p. 82 of Tutz DT survival: 
+  # Martingales for i = 1, ..., n use the differences between the transition indicators and the estimated probabilities of failure
+  ped_data$pred = predict(model, type = "response", newdata = ped_data)
+  martingales = ped_data |> 
+    dplyr::mutate(
+      diff = ped_status - pred
+    ) |> 
+    dplyr::summarise(
+      .by = c(transition, id),
+      resid = sum(diff),
+      t_i = length(diff)
+    )
+
+  return(martingales) 
+}
+
+plot_martingale_resid = function(ped_data, model, variable, refit_model = FALSE){
+
+  martingales = calc_martingale_resid(model = model, ped_data = ped_data, refit_model = refit_model)
+  message(paste0("Plotting martingale residuals for ", variable))
+
+  plot_df = martingales |> 
+    dplyr::arrange(id, transition) |> 
+    dplyr::left_join(
+      ped_data |> dplyr::select(id, transition, dplyr::all_of(c(variable))) |> unique(),
+      by = c("id", "transition")
+    ) 
+   
+  p = plot_df |> 
+    ggplot(aes_string(y = "resid", x = variable)) + 
+    geom_point() + 
+    # geom_smooth() + 
+    facet_wrap(~transition)
+  
+  ggsave(plot = p, filename = paste0(plot_dir, "martingales.png"))
 }
