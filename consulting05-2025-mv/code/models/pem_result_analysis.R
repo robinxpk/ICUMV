@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_result_analysis.R &
-# PID: 3005085
+# PID: 3160615
       #  transition     transition_label      events
       #  1->4           hospital->discharge     7945
       #  1->5           hospital->death          924
@@ -38,19 +38,15 @@ ped <- create_ped_data(patient_transitions) |>
 
 mdl = readRDS(model_mgcv_filename)
 
-summary(mdl)
+# summary(mdl)
 
 all_smooth_effects = gratia::smooth_estimates(mdl) 
-print(unique(all_smooth_effects$.smooth))
-gratia::draw(mdl, select = "s(tend)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "s_tend.png"))
-gratia::draw(mdl, select = "s(completed_mv_duration)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "s_completed_mv_duration.png"))
-gratia::draw(mdl, select = "ti(tend,completed_mv_duration)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "ti_tend_mv.png"))
-gratia::draw(mdl, select = "s(apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_apache.png"))
-gratia::draw(mdl, select = "ti(tend,apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "ti_tend_apache.png"))
-gratia::draw(mdl, select = "s(age)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_age.png"))
-gratia::draw(mdl, select = "s(bmi)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_bmi.png"))
-# gratia::draw(mdl, select = "s(country_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_country.png"))
-gratia::draw(mdl, select = "s(icu_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_icu.png"))
+smooths_string = unique(all_smooth_effects$.smooth)
+smooths = sub(":.*$", "", smooths_string) |> unique()
+
+lapply(smooths, function(smooth){
+  gratia::draw(mdl, select = smooth, partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, smooth, ".png"))
+})
 
 
 # print(mdl$contrast)
