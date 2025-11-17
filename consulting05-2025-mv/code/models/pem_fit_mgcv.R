@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit_mgcv.R &
-# PID: 2918919
+# PID: 3133657
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
 
@@ -102,15 +102,15 @@ if (refit_model) {
       #  3->5             mv:yes->death         2384
       transition +          # parametric main effect
       # --- Time main effect (per transition)
-      s(tend, by = transition, bs = "cr", k = 10) +
+      ti(tend, by = transition, bs = "ts", k = 10) +
 
       # --- completed MV duration main effect (per transition)
       # History - completed_mv_duration:
       # 1) pem_fit_3rd: Allowed smooth effect of completed_mv_duration by transition. EDF suggest linear fit, so we include linearly
-      s(completed_mv_duration, by = trans_1_4, bs = "cr", k = 10) +
-      s(completed_mv_duration, by = trans_1_5, bs = "cr", k = 10) +
-      s(completed_mv_duration, by = trans_2_1, bs = "cr", k = 10) +
-      s(completed_mv_duration, by = trans_2_5, bs = "cr", k = 10) +
+      ti(completed_mv_duration, by = trans_1_4, bs = "ts", k = 10) +
+      ti(completed_mv_duration, by = trans_1_5, bs = "ts", k = 10) +
+      ti(completed_mv_duration, by = trans_2_1, bs = "ts", k = 10) +
+      ti(completed_mv_duration, by = trans_2_5, bs = "ts", k = 10) +
       # 2) Fit transition specific linear effect 
       # ! Do not include completed_mv_duration as overall linear effect to make sure mv:yes->... transitions are excluded
       # I(completed_mv_duration * trans_1_4) + 
@@ -138,10 +138,10 @@ if (refit_model) {
       # main effects of confounders: 
 
       # s(apache_score, by = transition, bs = "ts", k = 10) +
-      s(apache_score, by = transition, bs = "cr", k = 10) + 
+      ti(apache_score, by = transition, bs = "ts", k = 10) + 
       ti(tend, apache_score, by = transition, bs = c("ts","ts"), k = c(10,10)) +
-      s(age,          by = transition, bs = "cr", k = 10) +
-      s(bmi,          by = transition, bs = "cr", k = 10) +
+      s(age,          by = transition, bs = "ts", k = 10) +
+      s(bmi,          by = transition, bs = "ts", k = 10) +
 
       # --- Early nutrition summary (numeric, parametric to start)
       n_days_oral_nutrition_d1_4      +  
@@ -157,14 +157,14 @@ if (refit_model) {
 
       # --- Random ICU effect 
       # Country random effect: transition:(country > icu_id)
-      # NOTE: Because icu ids are unique per icu already, adding hierarchy in mgcv is simply adding 
-      s(country_id, bs = "re", by = transition) + 
+      # NOTE: Because icu ids are unique per country already, adding hierarchy in mgcv is simply adding 
+      # s(country_id, bs = "re", by = transition) + 
       # Random ICU Effect (frailty)
       s(icu_id, bs = "re", by = transition),
     ,
-    family   = binomial(),          
+    family   = binomial(link = "cloglog"),          
     discrete = TRUE,
-    # select   = TRUE,               # double-penalty enables near-dropping of smooths
+    select   = TRUE,               # double-penalty enables near-dropping of smooths
     method   = "fREML",
     data     = ped 
   )
@@ -176,4 +176,7 @@ baseline <- readRDS(file = baseline_filename)
 summary(baseline)
 
 model_mgcv <- readRDS(file = model_mgcv_filename)
-summary(model_mgcv, re.test = FALSE)
+summary(model_mgcv)
+
+
+mgcv::concurvity(model_mgcv, full = TRUE)

@@ -43,12 +43,13 @@ summary(mdl)
 all_smooth_effects = gratia::smooth_estimates(mdl) 
 print(unique(all_smooth_effects$.smooth))
 gratia::draw(mdl, select = "s(tend)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "s_tend.png"))
+gratia::draw(mdl, select = "s(completed_mv_duration)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "s_completed_mv_duration.png"))
 gratia::draw(mdl, select = "ti(tend,completed_mv_duration)", partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, "ti_tend_mv.png"))
 gratia::draw(mdl, select = "s(apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_apache.png"))
-# gratia::draw(mdl, select = "ti(tend,apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "ti_tend_apache.png"))
+gratia::draw(mdl, select = "ti(tend,apache_score)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "ti_tend_apache.png"))
 gratia::draw(mdl, select = "s(age)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_age.png"))
 gratia::draw(mdl, select = "s(bmi)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_bmi.png"))
-gratia::draw(mdl, select = "s(country_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_country.png"))
+# gratia::draw(mdl, select = "s(country_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_country.png"))
 gratia::draw(mdl, select = "s(icu_id)", partial_match = TRUE)|> ggsave(filename = paste0(plot_dir, "s_icu.png"))
 
 
@@ -142,7 +143,7 @@ plot_usual_df <- ndf_usual |>
     by = "transition"
   )
 saveRDS(plot_usual_df, paste0(plot_dir, "plot_usual_df.Rds"))
-
+plot_usual_df = readRDS(paste0(plot_dir, "plot_usual_df.Rds"))
 # Conservative calculation of FE, i.e. 
   # 1 + p + 2 within every transition
   # 1 for Intercept (not modelled for every transition, but conservative, so I just do)
@@ -156,6 +157,7 @@ label_info <- ped |>
   dplyr::summarise(
     .by = c(transition_label, transition),
     n = dplyr::n(),
+    ratio = 1
   ) 
   # dplyr::left_join(
 
@@ -174,9 +176,11 @@ global_labeller <- labeller(
 
 # Hazard
 haz_usual = plot_usual_df |>
+  dplyr::filter(icu_id == usual_icu_id) |> 
   ggplot(aes(x = tend)) +
   geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower, fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
   geom_line(aes(y = hazard, color = as.factor(completed_mv_duration))) +
+  geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = hazard)) + 
   facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
 ggsave(
   filename = paste0(plot_dir, "haz_usual.png"), 
@@ -190,9 +194,11 @@ ggsave(
 
 # Cumu Hazard
 cumhaz_usual = plot_usual_df |>
-  ggplot(aes(x = tend, color = as.factor(completed_mv_duration))) +
+  dplyr::filter(icu_id == usual_icu_id) |> 
+  ggplot(aes(x = tend)) +
+  geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = cumu_hazard)) + 
   geom_ribbon(aes(ymax = cumu_upper, ymin = cumu_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
-  geom_line(aes(y = cumu_hazard)) +
+  geom_line(aes(y = cumu_hazard, color = as.factor(completed_mv_duration))) +
   facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
 ggsave(
   filename = paste0(plot_dir, "cumhaz_usual.png"), 
@@ -205,14 +211,17 @@ ggsave(
 )
 
 # Transition Probabilities
-plot_df |>
+plot_usual_df |>
+  dplyr::filter(icu_id == usual_icu_id) |> 
   dplyr::filter(trans_upper < trans_prob) |>
   dplyr::summarise(.by = c(trans_lower, trans_prob, trans_upper))
 ## ---
 transprobs_usual = plot_usual_df|>
-  ggplot(aes(x = tend, color = as.factor(completed_mv_duration))) +
+  dplyr::filter(icu_id == usual_icu_id) |> 
+  ggplot(aes(x = tend)) +
   # geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
-  geom_line(aes(y = trans_prob)) +
+  geom_line(aes(y = trans_prob,color = as.factor(completed_mv_duration))) +
+  geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = trans_prob)) + 
   # facet_grid(admission_type ~ transition_label, labeller = global_labeller)
   # facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
   facet_wrap(~transition_label, labeller = global_labeller, ncol = 3)
@@ -226,6 +235,10 @@ ggsave(
   dpi      = 400              # 300–600 is typical for print
 )
 
+
+
+
+# ----------------------
 # Generate new data for plotting / prediction
 # For first feeling, consider all numericals at their average and all categoricals at their reference for an average country and icu
 # How many countries and ICU ids we have per transition
