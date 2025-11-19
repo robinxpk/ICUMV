@@ -1,6 +1,7 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit_mboost.R &
-# PID: 2939260
+# PID: 1763493
 # NOTE: The complexity of the Model selection algortihm may be too much...
+lubridate::now()
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
 
 # Load libraries and functions
@@ -69,15 +70,15 @@ if (refit_model) {
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
       # For apache score, allow time varying, non-linear effect. For remaining confounders, allow only non-linear
-      # bols(apache_score, intercept = FALSE) + 
-      # bols(tend, by = apache_score, intercept = FALSE) + # beta * a * t --> Join linear effect
-      bspatial(tend, apache_score, by = transition, df = 50, knots = list(tend = 20, apache_score = 20)) + # Smooth time-varying effect by transition. Penalize deviations from join linear fit
+      bols(apache_score, intercept = FALSE) + 
+      bbs(apache_score, by = transition, knots = 10, center = TRUE, df = 1) + # penalize deviation from linear effect
+      # bspatial(tend, apache_score, by = transition, df = 50, knots = list(tend = 20, apache_score = 20)) + # Smooth time-varying effect by transition. Penalize deviations from join linear fit
 
       bols(age, intercept = FALSE) + 
-      bbs(age, by = transition, knots = 20, center = TRUE, df = 1) + # penalize deviation from linear effect
+      bbs(age, by = transition, knots = 10, center = TRUE, df = 1) + # penalize deviation from linear effect
 
       bols(bmi, intercept = FALSE) + 
-      bbs(bmi, by = transition, knots = 20, center = TRUE, df = 1) + # penalize deviation from linear effect
+      bbs(bmi, by = transition, knots = 10, center = TRUE, df = 1) + # penalize deviation from linear effect
 
       # --- Early nutrition summary (numeric, parametric to start)
       bols(n_days_oral_nutrition_d1_4, intercept = FALSE)      +  
@@ -87,17 +88,21 @@ if (refit_model) {
 
       # --- Categorical covariates
       bols(year, intercept = FALSE)                  +  
+      bols(year:transition, intercept = FALSE)       +
       bols(primary_diagnosis, intercept = FALSE)     +  
+      bols(primary_diagnosis:transition, intercept = FALSE)       +
       bols(admission_type, intercept = FALSE)        +  
+      bols(admission_type:transition, intercept = FALSE)       +
       bols(sex, intercept = FALSE)                   +
+      bols(sex:transition, intercept = FALSE)       +
 
       # --- Random ICU effect 
-      brandom(country_id, by = transition) + 
+      # brandom(country_id, by = transition) + 
       brandom(icu_id, by = transition),
     data = ped_mean_centered ,
     family = Binomial(link = "logit"), 
     control = boost_control(
-      mstop = 10000,
+      mstop = 100000,
       nu = 0.1, 
       trace = FALSE
     )
@@ -107,7 +112,7 @@ if (refit_model) {
 }
 
 model_mboost = readRDS(file = model_mboost_filename)
-cvm = cvrisk(model_mboost, grid = seq(200, 10000, by = 200), folds = cv(model.weights(model_mboost), type = "kfold", B = 5))
+cvm = cvrisk(model_mboost, grid = seq(2000, 100000, by = 2000), folds = cv(model.weights(model_mboost), type = "kfold", B = 5))
 saveRDS(cvm, file = cvm_mboost_filename)
 best_m = mstop(cvm)
 print(mstop(cvm))
