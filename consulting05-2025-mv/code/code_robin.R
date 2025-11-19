@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/code_robin.R &
-# PID: 3117487
+# PID: 4017087
 ####################################
 # Load data section
 ####################################
@@ -29,9 +29,9 @@ patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
 # 3) Run Sim
 
 baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
-baseline_sim_filename <- "consulting05-2025-mv/code/models/dumps/baseline_sim_model.Rds"
+baseline_filename_sim <- "consulting05-2025-mv/code/models/dumps/baseline_sim_model.Rds"
 model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
-model_mgcv_sim_filename <- "consulting05-2025-mv/code/models/dumps/model_sim_mgcv.Rds"
+model_mgcv_filename_sim <- "consulting05-2025-mv/code/models/dumps/model_sim_mgcv.Rds"
 
 dgp = readRDS(model_mgcv_filename)
 baseline = readRDS(baseline_filename)
@@ -266,20 +266,22 @@ ped_sim = create_ped_from_sim(sim)
 baseline_sim <- mgcv::bam(
     formula = baseline$formula,
     discrete = TRUE,
+    select = TRUE,
     family = binomial(),
     data = ped_sim,
     method = "fREML"
 )
 saveRDS(baseline_sim, file = baseline_filename_sim)
   
-model_mgcv_sim <- mgcv::bam(
-    formula = dgp$formula,
-    family   = binomial(),          
-    discrete = TRUE,
-    method   = "fREML",
-    data     = ped_sim
-)
-saveRDS(model_mgcv, file = model_mgcv_filename)
+model_mgcv_sim <- fit_mgcv(ped = ped_sim)
+# mgcv::bam(
+#     formula = dgp$formula,
+#     family   = binomial(),          
+#     discrete = TRUE,
+#     method   = "fREML",
+#     data     = ped_sim
+# )
+saveRDS(model_mgcv_sim, file = model_mgcv_filename_sim)
 
 summary(baseline)
 summary(baseline_sim)

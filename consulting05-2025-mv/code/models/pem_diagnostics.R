@@ -56,13 +56,13 @@ get_gam_resid = function(model, ped_data, plot_title = "GAM Deviance vs time"){
 
   p = ggplot(ped_data, aes(x = tend, y = deviance)) + 
     geom_point() + 
-    facet_wrap(~transition) + 
-    theme(title = plot_title)
+    facet_wrap(~transition) 
+    # theme(title = "test")
 
   ggsave(plot = p, filename = paste0(plot_dir, "gam_deviance.png"))
 }
 #! Model has to be fitted on the same data that is provided to reliably calculate the residuals
-get_gam_resid(model = model_mgcv, ped_data = ped, plot_title = "mgcv_ped")
+get_gam_resid(model = model_mgcv_sim, ped_data = ped_sim, plot_title = "mgcv_ped")
 
 # Modelfit: Cox-Snell [overall-fit]: Comparison of empirical KM and theoretical Survival [Check that sim model fits perfectly as it should...]
 calc_cox_snell_resid = function(model, ped_data){
@@ -115,8 +115,8 @@ calc_cox_snell_resid = function(model, ped_data){
 
   p |> ggsave(filename = paste0(plot_dir, "cox_snell.png"))
 }
-calc_cox_snell_resid(model = baseline, ped_data = ped)
+calc_cox_snell_resid(model = model_mgcv_sim, ped_data = ped_sim)
 
 # Martingale residuals [For completed_mv_duration: Comparison to sim?]
 # Plot against covariates. Reason: Only 1 residual per subject..
-plot_martingale_resid(ped_data = ped_sim, model = model_mgcv_sim, variable = "apache_score")
+plot_martingale_resid(ped_data = ped_sim, model = model_mgcv_sim, variable = "completed_mv_duration")

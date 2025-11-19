@@ -75,3 +75,38 @@ See <https://tidyselect.r-lib.org/reference/faq-external-vector.html>.
 > # Overwrite patient and patient_long to be usual data for main model
 > load_data()
 primary_diagnosis has 2723 NAs which will be replaced by 'missing'.
+=== Imputation message:
+Total of 2385 patients are type3 censored. Of these, 1562 have an instant discharge and are thus assumed to be moved to another hospital. These cannot be imputed. The remaining 823 patients were imputed.
+> 
+> patient_transitions = create_model_df(
++     patient_long,
++         rename_mapping = list(
++             "study_id" = "id", 
++             "state" = "from",
++             "next_state" = "to"
++         )
++     ) 
+Joining with `by = join_by(id, tstart, from)`
+> ped <- create_ped_data(patient_transitions) |> 
++   dplyr::mutate(
++     trans_1_4 = as.numeric(transition == "1->4"),
++     trans_1_5 = as.numeric(transition == "1->5"),
++     trans_2_1 = as.numeric(transition == "2->1"),
++     trans_2_5 = as.numeric(transition == "2->5")
++   )
+> 
+> model = readRDS(file = model_filename)
+> 
+> model <- mgcv::bam(
++     formula = model$formula,
++     discrete = TRUE,
++     select = TRUE,
++     family = binomial(),
++     data = ped,
++     method = "fREML"
++ )
+> saveRDS(model, file = model_new_filename)
+> 
+> proc.time()
+    user   system  elapsed 
+20574.36 81963.25 16707.45 

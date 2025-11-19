@@ -1,0 +1,238 @@
+
+R version 4.4.3 (2025-02-28) -- "Trophy Case"
+Copyright (C) 2025 The R Foundation for Statistical Computing
+Platform: x86_64-pc-linux-gnu
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+[Previously saved workspace restored]
+
+> # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_result_analysis.R &
+> # PID: 3382877
+> lubridate::now()
+[1] "2025-11-17 17:57:34 CET"
+>       #  transition     transition_label      events
+>       #  1->4           hospital->discharge     7945
+>       #  1->5           hospital->death          924
+>       #  2->1           mv:no->hospital        10902
+>       #  2->5              mv:no->death          636
+>       #  3->2             mv:yes->mv:no        11340
+>       #  3->5             mv:yes->death         2384
+> library(mboost)
+Loading required package: parallel
+Loading required package: stabs
+> library(survival)
+> library(ggplot2)
+
+Attaching package: ‘ggplot2’
+
+The following object is masked from ‘package:mboost’:
+
+    %+%
+
+> setwd("/home/icuanalyses")
+> source("consulting05-2025-mv/code/models/function.R")
+Loading required package: foreach
+Loading required package: iterators
+Loading required package: rngtools
+> 
+> plot_dir = "consulting05-2025-mv/code/models/dumps/"
+> baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
+> model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+> model_mboost_filename = "consulting05-2025-mv/code/models/dumps/model_mboost.Rds"
+> cvm_mboost_filename = "consulting05-2025-mv/code/models/dumps/cvm_mboost.Rds"
+> 
+> # Script to fit a piecewise exponential model (PEM) using the pammtools package
+> patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
++   dplyr::mutate(
++     n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
++     n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
++     n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
++     n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
++   )
+> patient_transitions <- create_model_df(patient_long)
+Joining with `by = join_by(id, tstart, from)`
+> ped <- create_ped_data(patient_transitions) |> 
++   dplyr::mutate(
++     trans_1_4 = as.numeric(transition == "1->4"),
++     trans_1_5 = as.numeric(transition == "1->5"),
++     trans_2_1 = as.numeric(transition == "2->1"),
++     trans_2_5 = as.numeric(transition == "2->5")
++   )
+> 
+> mdl = readRDS(model_mgcv_filename)
+> 
+> # summary(mdl)
+> 
+> all_smooth_effects = gratia::smooth_estimates(mdl) 
+> smooths_string = unique(all_smooth_effects$.smooth)
+> smooths = sub(":.*$", "", smooths_string) |> unique()
+> 
+> lapply(smooths, function(smooth){
++   gratia::draw(mdl, select = smooth, partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, smooth, ".png"))
++ })
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+Saving 7 x 7 in image
+[[1]]
+[1] "consulting05-2025-mv/code/models/dumps/ti(tend).png"
+
+[[2]]
+[1] "consulting05-2025-mv/code/models/dumps/ti(completed_mv_duration).png"
+
+[[3]]
+[1] "consulting05-2025-mv/code/models/dumps/ti(tend,completed_mv_duration).png"
+
+[[4]]
+[1] "consulting05-2025-mv/code/models/dumps/ti(apache_score).png"
+
+[[5]]
+[1] "consulting05-2025-mv/code/models/dumps/ti(tend,apache_score).png"
+
+[[6]]
+[1] "consulting05-2025-mv/code/models/dumps/s(age).png"
+
+[[7]]
+[1] "consulting05-2025-mv/code/models/dumps/s(bmi).png"
+
+[[8]]
+[1] "consulting05-2025-mv/code/models/dumps/s(icu_id).png"
+
+> 
+> all_smooth_effects = all_smooth_effects |> dplyr::mutate(country_id = as.factor(NA))
+> 
+> # print(mdl$contrast)
+> # print(mdl$sp)
+> # Plot using gratia -- NOTE: Gratia is on link level
+> ri_df = ped |> 
++   dplyr::summarise(.by = c(country_id, icu_id, transition)) |> 
++   dplyr::arrange(country_id) |> 
++   dplyr::left_join(
++     all_smooth_effects |> dplyr::filter(!is.na(country_id)) |> dplyr::rename(ri_country = .estimate) |> dplyr::select(country_id, ri_country, transition),
++     by = c("country_id", "transition")
++   ) |> 
++   dplyr::left_join(
++     all_smooth_effects |> dplyr::filter(!is.na(icu_id)) |> dplyr::rename(ri_icu = .estimate) |> dplyr::select(icu_id, ri_icu, transition), 
++     by = c("icu_id", "transition")
++   ) |> 
++   dplyr::mutate(ri_total = ri_country + ri_icu)
+> 
+> extreme_ri = ri_df |> 
++   dplyr::summarise(
++     .by = c(transition), 
++     min = min(ri_total),
++     max = max(ri_total)
++   )  
+> extreme_icu_id = ri_df |> 
++   dplyr::group_by(transition) |> 
++   dplyr::filter(
++     ri_total %in% extreme_ri$min | ri_total %in% extreme_ri$max
++   ) |> 
++   dplyr::ungroup() |> 
++   dplyr::arrange(transition, ri_total)
+> 
+> # To check result for average numerical and reference in every categorical, use a non-relevant RI country_id + icu_id --> i.e. smallest absolute diviation from the global mean
+> usual_icu_id = ri_df |> 
++   dplyr::summarise(
++     # Add country to know where the icu is - no other use
++     .by = c(country_id, icu_id), 
++     score = sum(abs(ri_total))
++   ) |> 
++   dplyr::arrange(score) |> 
++   head(1) |> 
++   dplyr::pull(icu_id) 
+> # All non-specified variables are default, i.e. average or reference
+> ndf_usual <- pammtools::make_newdata(
++   ped,
++   icu_id = as.factor(usual_icu_id),
++   transition = unique(transition),
++   tend = unique(tend)
++ ) |> 
++   # Following variables are actually wrong or disrupt the data
++   dplyr::select(-transition_label, -has_completed_mv) |> 
++   dplyr::mutate(
++     trans_1_4 = as.numeric(transition == "1->4"),
++     trans_1_5 = as.numeric(transition == "1->5"),
++     trans_2_1 = as.numeric(transition == "2->1"),
++     trans_2_5 = as.numeric(transition == "2->5")
++   )
+> 
+> # For each transition, add the extreme values of RI 
+> average_ndf_for_extreme_icu_ids = extreme_icu_id |> 
++   dplyr::select(transition, country_id, icu_id) |> 
++   dplyr::left_join(
++     ndf_usual |> 
++       dplyr::group_by(transition) |> 
++       # dplyr::filter(tstart == 0 | tend == 57) |> 
++       dplyr::filter(tstart == 0) |> 
++       dplyr::select(-icu_id, - country_id),
++     by = "transition"
++   )
+> 
+> ndf_usual = dplyr::bind_rows(
++     ndf_usual,
++     average_ndf_for_extreme_icu_ids
++   )
+> 
+> # Plots based on averages and references
+> plot_usual_df <- ndf_usual |>
++   dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
++   dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) |>
++   # Add values of interest
++   # TODO: What level of confidence are these ci?
++   pammtools::add_cumu_hazard(mdl, ci = TRUE) |>
++   # Adding transition probabilities causes some problems. Also, the ci are odd anyway...
++   pammtools::add_trans_prob(mdl, ci = TRUE) |>
++   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
++   pammtools::add_hazard(mdl, ci = TRUE) |>
++   dplyr::ungroup() |>
++   dplyr::left_join(
++     patient_transitions |> dplyr::select(transition, transition_label) |> unique(),
++     by = "transition"
++   )
+Error in `map()`:
+ℹ In index: 1.
+ℹ With name: 1.
+Caused by error in `alpha[t, trans]`:
+! incorrect number of dimensions
+Backtrace:
+     ▆
+  1. ├─dplyr::left_join(...)
+  2. ├─dplyr::ungroup(...)
+  3. ├─pammtools::add_hazard(...)
+  4. ├─pammtools:::add_hazard.default(...)
+  5. │ └─"hazard" %in% names(newdata)
+  6. ├─pammtools::add_trans_prob(...)
+  7. │ └─pammtools:::add_trans_ci(newdata, object)
+  8. │   └─base::lapply(...)
+  9. │     └─pammtools (local) FUN(X[[i]], ...)
+ 10. │       └─split(nlst[[i]], groups_trans) %>% map_dfr(get_trans_prob)
+ 11. ├─purrr::map_dfr(., get_trans_prob)
+ 12. │ └─purrr::map(.x, .f, ...)
+ 13. │   └─purrr:::map_("list", .x, .f, ..., .progress = .progress)
+ 14. │     ├─purrr:::with_indexed_errors(...)
+ 15. │     │ └─base::withCallingHandlers(...)
+ 16. │     ├─purrr:::call_with_cleanup(...)
+ 17. │     └─pammtools (local) .f(.x[[i]], ...)
+ 18. └─base::.handleSimpleError(...)
+ 19.   └─purrr (local) h(simpleError(msg, call))
+ 20.     └─cli::cli_abort(...)
+ 21.       └─rlang::abort(...)
+Execution halted

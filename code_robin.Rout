@@ -1,0 +1,813 @@
+
+R version 4.4.3 (2025-02-28) -- "Trophy Case"
+Copyright (C) 2025 The R Foundation for Statistical Computing
+Platform: x86_64-pc-linux-gnu
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+[Previously saved workspace restored]
+
+> # nohup R CMD BATCH ./consulting05-2025-mv/code/code_robin.R &
+> # PID: 4017087
+> ####################################
+> # Load data section
+> ####################################
+> # Before any changes: test = readRDS("consulting05-2025-mv/data/patient_beforetype3.Rds") --> Pretty dumb name, cause this df also contains type3, but not in a good way - I guess
+> # Before any changes: test = readRDS("consulting05-2025-mv/data/patient_addingtype3_noimputation.Rds") --> data set that only contains censored type3, but not yet the possibility to allow to impute the type3 censoring as Wolfgang suggested
+> source("consulting05-2025-mv/code/models/function.R")
+Loading required package: foreach
+Loading required package: iterators
+Loading required package: parallel
+Loading required package: rngtools
+> source("consulting05-2025-mv/code/load_data.R")
+> # load_data()
+> 
+> # # Set option to have nice terminal data.frame display
+> patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+> # patient_old <- readRDS("consulting05-2025-mv/data/patient_full_dates.Rds")
+> # # Patients with mv_duration < 1; which gave motivation to remove those patients
+> # patient_old |>
+> #     dplyr::filter(mv_duration < 1) |>
+> #     nrow()
+> patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |> 
++     dplyr::mutate(
++         n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
++         n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
++         n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
++         n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
++     )
+> # The right kind of wrong
+> # 1) Draw subsample of IDs from patient
+> # 2) Draw those from patient_long, but ONLY their starting point at tstart = 0
+> # 3) Run Sim
+> 
+> baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
+> baseline_filename_sim <- "consulting05-2025-mv/code/models/dumps/baseline_sim_model.Rds"
+> model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+> model_mgcv_filename_sim <- "consulting05-2025-mv/code/models/dumps/model_sim_mgcv.Rds"
+> 
+> dgp = readRDS(model_mgcv_filename)
+> baseline = readRDS(baseline_filename)
+> 
+> print(dgp$formula)
+ped_status ~ transition + ti(tend, by = transition, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_1_4, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_1_5, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_2_1, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_2_5, bs = "ts", 
+    k = 10) + ti(tend, completed_mv_duration, by = trans_1_4, 
+    bs = c("ts", "ts"), k = c(10, 10)) + ti(tend, completed_mv_duration, 
+    by = trans_1_5, bs = c("ts", "ts"), k = c(10, 10)) + ti(tend, 
+    completed_mv_duration, by = trans_2_1, bs = c("ts", "ts"), 
+    k = c(10, 10)) + ti(tend, completed_mv_duration, by = trans_2_5, 
+    bs = c("ts", "ts"), k = c(10, 10)) + ti(apache_score, by = transition, 
+    bs = "ts", k = 10) + ti(tend, apache_score, by = transition, 
+    bs = c("ts", "ts"), k = c(10, 10)) + s(age, by = transition, 
+    bs = "ts", k = 10) + s(bmi, by = transition, bs = "ts", k = 10) + 
+    n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + 
+    n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + year + 
+    primary_diagnosis + admission_type + sex + s(icu_id, bs = "re", 
+    by = transition)
+> 
+> # Original df:
+> # ped |> dplyr::filter(tstart == 0) |> nrow()
+> # --- sim
+> initial_size = 100000
+> rows = sample.int(nrow(patient), size = initial_size, replace = TRUE)
+> ids = patient$study_id[rows]
+> 
+> patient_transitions <- create_model_df(patient_long)
+Joining with `by = join_by(id, tstart, from)`
+> ped <- create_ped_data(patient_transitions) |> 
++   dplyr::mutate(
++     trans_1_4 = as.numeric(transition == "1->4"),
++     trans_1_5 = as.numeric(transition == "1->5"),
++     trans_2_1 = as.numeric(transition == "2->1"),
++     trans_2_5 = as.numeric(transition == "2->5")
++   )
+> 
+> subsample = ped |> 
++     # dplyr::filter(id %in% ids, tstart == 0) |>
++     # I just use whole patient data set and re-draw everyone#s hospital journey
++     dplyr::filter(tstart == 0) |>
++     dplyr::select(
++         id, tend, completed_mv_duration, age, apache_score, bmi, 
++         n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4,
++         year, primary_diagnosis, admission_type, sex, country_id, icu_id,
++         trans_1_4, trans_1_5, trans_2_1, trans_2_5
++     ) |> 
++     dplyr::mutate(trans_1_4 = 0, trans_1_5 = 0, trans_2_1 = 0, trans_2_5 = 0) |> 
++     unique() |> 
++     # If I wan to allow to start from multiple different states, filter by start date and join sub-DFs --> solves multistate with any transition structure
++     dplyr::mutate(
++         ped_status = NA, # Use NA as flag --> If NA, something is off
++         current_state = "3"
++     )  #! Make sure the current_state is a string; bc it is used as identificator within the transitions list. If its an int, then the position is used, not the current name of the transition
+>     #  transition     transition_label      
+>     #  1->4           hospital->discharge   
+>     #  1->5           hospital->death       
+>     #  2->1           mv:no->hospital       
+>     #  2->5              mv:no->death       
+>     #  3->2             mv:yes->mv:no       
+>     #  3->5             mv:yes->death 
+> transitions = list(
++     # Structure: "current_state" = list(allowed_transitions)
++     # From mv:yes (state 3): 3->2 (mv:yes->mv:no) or 3->5 (mv:yes->death)
++     "3" = c("3->2", "3->5"),
++     # From mv:no (state 2):  2->1(mv:no->hospital) or 2->5(mv:no->death)
++     "2" = c("2->1", "2->5"),
++     # From hospital (state 3): 1->4(hospital->discharge) or 1->5(hospital->death)
++     "1" = c("1->4", "1->5")
++ )
+> 
+> run_sim = function(subsample, dgp, transitions, debug = FALSE, censoring_horizon = 57, absorbing_states = c("4", "5")){
++     # ! Nutze tend als Zeit Index, daher:
++     # Wenn event passiert, dann muss ped_status für die jeweilige iteration auf 1 gesetzt werden, da die sim sich auf (tstart, tend] bezieht 
++     if (max(subsample$tend) == censoring_horizon + 1) return(data.frame())
++ 
++     initial_sample_names = names(subsample)
++ 
++     # Check if incoming sample contains subjects that transitions to absobing state 
++     absorbed_ids = subsample |> 
++         dplyr::filter(current_state %in% absorbing_states) |>
++         dplyr::pull(id)
++     absorbed_df = data.frame()
++     subsample = subsample |> dplyr::filter(! id %in% absorbed_ids)
++     # If all subjects transitioned to an absorbing state, return absorbed_df
++     if (nrow(subsample) == 0) return(absorbed_df)
++ 
++     # For every ID, check the current state and extract the possible transitions by extending the df by one row for each poissble transitions
++     subsample$transition = unlist(lapply(transitions[subsample$current_state], paste0, collapse = ";"), use.names = FALSE)
++     # Now, separate rows by using these transitions to obtain one row per allowed transition which we can feed in the model
++     subsample = subsample |> 
++         tidyr::separate_rows(
++             transition , sep = ";"
++         ) 
++     # Using the model, get cause specific hazards (bc transition is used as covariate):
++     subsample = subsample |> 
++         dplyr::mutate(
++             trans_1_4 = as.numeric(transition == "1->4"),
++             trans_1_5 = as.numeric(transition == "1->5"),
++             trans_2_1 = as.numeric(transition == "2->1"),
++             trans_2_5 = as.numeric(transition == "2->5")
++         ) |> 
++         dplyr::mutate(hazard_specific = predict(dgp, newdata = subsample, type = "response")) |> 
++         # Replace all with 0 again to not worry about "unique" not working
++         dplyr::mutate(
++             trans_1_4 = 0,
++             trans_1_5 = 0,
++             trans_2_1 = 0,
++             trans_2_5 = 0
++         ) 
++ 
++ 
++     has_transition_df = subsample |> 
++         dplyr::summarise(.by = id, hazard_all = sum(hazard_specific)) 
++ 
++     has_transition_df = has_transition_df |> 
++         dplyr::mutate(
++             unif = runif(nrow(has_transition_df)), 
++             has_transition = unif <= hazard_all
++         ) 
++ 
++     if (debug) has_transition_df[c(1, 2), "has_transition"] = c(FALSE, TRUE)
++ 
++     if (!any(has_transition_df$has_transition)) {
++         # If no transitions took place, run next day
++         subsample = dplyr::bind_rows(
++             subsample |> dplyr::select(initial_sample_names) |> unique() |> 
++                 dplyr::mutate(
++                     ped_status = 0,
++                     tstart = tend - 1, 
++                     transition = paste0(current_state, "->", current_state), 
++                     # This is not necessary, but it triggers me that the output is so odd if this is not included:
++                     trans_1_4 = as.numeric(transition == "1->4"),
++                     trans_1_5 = as.numeric(transition == "1->5"),
++                     trans_2_1 = as.numeric(transition == "2->1"),
++                     trans_2_5 = as.numeric(transition == "2->5")
++                 ) |> dplyr::select(-current_state),
++             run_sim(
++                 subsample = subsample |> dplyr::mutate(tend = tend + 1) |> dplyr::select(initial_sample_names) |> unique(),
++                 dgp = dgp, 
++                 transitions = transitions,
++                 censoring_horizon = censoring_horizon,
++                 absorbing_states = absorbing_states
++             )
++         )
++         return(dplyr::bind_rows(subsample, absorbed_df))
++     }
++ 
++     subsample$possible_to_state = sub(pattern = "(.*)->", replacement = "", subsample$transition)
++     has_transition_df = subsample |> 
++         dplyr::filter(id %in% has_transition_df[has_transition_df$has_transition, ]$id) |> 
++         dplyr::summarise(.by = c(id, possible_to_state, hazard_specific)) |> 
++         dplyr::left_join(has_transition_df, by = "id") |> 
++         dplyr::mutate(
++             .by = id, 
++             conditional_hazard_specific = hazard_specific / hazard_all,
++             # NOTE: sample draws once and recycles for all rows of id
++             to_state = sample(possible_to_state, size = 1, prob = conditional_hazard_specific)
++         )  
++     
++     subsample = subsample |> 
++         dplyr::filter(! id %in% absorbed_ids) |> 
++         dplyr::left_join(
++             has_transition_df |> dplyr::select(id, to_state) |> unique(), 
++             by = "id"
++         ) |> 
++         dplyr::mutate(to_state = dplyr::if_else(is.na(to_state), current_state, to_state)) |> 
++         dplyr::select(initial_sample_names, to_state) |> 
++         unique() 
++ 
++     subsample = dplyr::bind_rows(
++         # Interval [tend - 1, tend) 
++         subsample |> 
++             dplyr::mutate(
++                 tstart = tend - 1, 
++                 transition = paste0(current_state, "->", to_state), 
++                 ped_status = as.numeric(current_state != to_state),
++                 current_state = to_state, 
++                 # This is not necessary, but it triggers me that the output is so odd if this is not included:
++                 trans_1_4 = as.numeric(transition == "1->4"),
++                 trans_1_5 = as.numeric(transition == "1->5"),
++                 trans_2_1 = as.numeric(transition == "2->1"),
++                 trans_2_5 = as.numeric(transition == "2->5")
++             ) |> 
++             dplyr::select(-c(to_state, current_state)),
++         run_sim(
++             subsample = subsample |> 
++                 dplyr::mutate(
++                     completed_mv_duration = dplyr::if_else(current_state == "3" & to_state == "2", tend, completed_mv_duration), 
++                     tend = tend + 1, 
++                     current_state = to_state
++                 ) |> dplyr::select(initial_sample_names) |> unique(),
++             dgp = dgp, 
++             transitions = transitions,
++             censoring_horizon = censoring_horizon,
++             absorbing_states = absorbing_states
++         )
++     )
++     return(dplyr::bind_rows(subsample, absorbed_df))
++ }
+> 
+> sim = run_sim(
++     subsample = subsample, dgp = dgp, transitions = transitions,
++     debug = FALSE, censoring_horizon = 57, absorbing_states = c("4", "5")
++ ) |> 
++     dplyr::arrange(id, tend)
+Warning message:
+Using an external vector in selections was deprecated in tidyselect 1.1.0.
+ℹ Please use `all_of()` or `any_of()` instead.
+  # Was:
+  data %>% select(initial_sample_names)
+
+  # Now:
+  data %>% select(all_of(initial_sample_names))
+
+See <https://tidyselect.r-lib.org/reference/faq-external-vector.html>. 
+> 
+> saveRDS(sim, "sim_data.Rds")
+> # Check that ped_status only 1 if transition and that only 1 transition took place
+> sim |> 
++     dplyr::filter(ped_status == 1) |> 
++     dplyr::summarise(.by = c(id, ped_status, transition), n = dplyr::n())
+# A tibble: 36,538 × 4
+   id         ped_status transition     n
+   <fct>           <dbl> <chr>      <int>
+ 1 2007_10001          1 3->2           1
+ 2 2007_10001          1 2->5           1
+ 3 2007_10002          1 3->2           1
+ 4 2007_10002          1 2->1           1
+ 5 2007_10002          1 1->5           1
+ 6 2007_10003          1 3->2           1
+ 7 2007_10003          1 2->1           1
+ 8 2007_10003          1 1->5           1
+ 9 2007_10004          1 3->2           1
+10 2007_10004          1 2->1           1
+# ℹ 36,528 more rows
+> 
+> # Check that tend only once per subject
+> sim |> dplyr::summarise(.by = c(id, tend), n = dplyr::n())
+# A tibble: 507,263 × 3
+   id          tend     n
+   <fct>      <dbl> <int>
+ 1 2007_10001     1     1
+ 2 2007_10001     2     1
+ 3 2007_10001     3     1
+ 4 2007_10001     4     1
+ 5 2007_10001     5     1
+ 6 2007_10001     6     1
+ 7 2007_10001     7     1
+ 8 2007_10001     8     1
+ 9 2007_10001     9     1
+10 2007_10001    10     1
+# ℹ 507,253 more rows
+> 
+> # Comparison between data sets:
+> # NOTE: Discrepancies between these may already hint to parts the initial model was not really able to grasp
+> sim |> 
++     dplyr::summarise(.by = transition, events = sum(ped_status)) |> 
++     dplyr::filter(events != 0) |> 
++     dplyr::arrange(transition) |> 
++     dplyr::left_join(
++     ped |> 
++         dplyr::summarise(.by =transition, events = sum(ped_status)) |> 
++         dplyr::arrange(transition),
++     by = "transition", 
++     suffix = c("_sim", "_raw")
++     )
+# A tibble: 6 × 3
+  transition events_sim events_raw
+  <chr>           <dbl>      <dbl>
+1 1->4             4782       7945
+2 1->5             3573        924
+3 2->1            11551      10902
+4 2->5              961        636
+5 3->2            12879      11340
+6 3->5             2792       2384
+> 
+> cbind(
++     sim |> 
++         dplyr::summarise(.by = id, tend = max(tend)) |> 
++         dplyr::summarise(avg_max_time_sim = mean(tend)),
++     patient_long |> 
++         dplyr::summarise(.by = study_id, tend = max(time)) |> 
++         dplyr::summarise(avg_max_time_raw = mean(tend))
++ )
+  avg_max_time_sim avg_max_time_raw
+1         31.51681         29.47356
+> 
+> sim |> dplyr::summarise(.by = c(id, transition, completed_mv_duration)) |> dplyr::arrange(id, transition) |> head(20)
+# A tibble: 20 × 3
+   id         transition completed_mv_duration
+   <fct>      <chr>                      <dbl>
+ 1 2007_10001 2->2                           6
+ 2 2007_10001 2->5                           6
+ 3 2007_10001 3->2                           0
+ 4 2007_10001 3->3                           0
+ 5 2007_10002 1->1                           3
+ 6 2007_10002 1->5                           3
+ 7 2007_10002 2->1                           3
+ 8 2007_10002 3->2                           0
+ 9 2007_10002 3->3                           0
+10 2007_10003 1->1                           1
+11 2007_10003 1->5                           1
+12 2007_10003 2->1                           1
+13 2007_10003 3->2                           0
+14 2007_10004 1->1                           7
+15 2007_10004 1->5                           7
+16 2007_10004 2->1                           7
+17 2007_10004 2->2                           7
+18 2007_10004 3->2                           0
+19 2007_10004 3->3                           0
+20 2007_10005 1->1                           9
+> sim |> dplyr::summarise(.by = transition, min(completed_mv_duration)) |> head(20)
+# A tibble: 9 × 2
+  transition `min(completed_mv_duration)`
+  <chr>                             <dbl>
+1 3->3                                  0
+2 3->2                                  0
+3 2->2                                  1
+4 2->5                                  1
+5 2->1                                  1
+6 1->1                                  1
+7 1->5                                  1
+8 1->4                                  1
+9 3->5                                  0
+> 
+> 
+> # Fit mgcv and baseline on sim: 
+> ped_sim = create_ped_from_sim(sim)
+Joining with `by = join_by(id, tstart, from)`
+> 
+> baseline_sim <- mgcv::bam(
++     formula = baseline$formula,
++     discrete = TRUE,
++     select = TRUE,
++     family = binomial(),
++     data = ped_sim,
++     method = "fREML"
++ )
+> saveRDS(baseline_sim, file = baseline_filename_sim)
+>   
+> model_mgcv_sim <- fit_mgcv(ped = ped_sim)
+> # mgcv::bam(
+> #     formula = dgp$formula,
+> #     family   = binomial(),          
+> #     discrete = TRUE,
+> #     method   = "fREML",
+> #     data     = ped_sim
+> # )
+> saveRDS(model_mgcv_sim, file = model_mgcv_filename_sim)
+> 
+> summary(baseline)
+
+Family: binomial 
+Link function: logit 
+
+Formula:
+ped_status ~ transition + s(tend, by = transition, bs = "cr") + 
+    completed_mv_duration + n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + 
+    n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + apache_score + 
+    age + bmi + year + primary_diagnosis + admission_type + sex + 
+    s(icu_id, bs = "re", by = transition)
+
+Parametric coefficients:
+                                     Estimate Std. Error z value Pr(>|z|)    
+(Intercept)                        -3.3242422  0.0711662 -46.711  < 2e-16 ***
+transition1->5                     -2.2975459  0.0525880 -43.690  < 2e-16 ***
+transition2->1                      1.0868692  0.0431561  25.185  < 2e-16 ***
+transition2->5                     -1.9749171  0.0742911 -26.584  < 2e-16 ***
+transition3->2                      0.2723209  0.0413835   6.580 4.69e-11 ***
+transition3->5                     -1.0434745  0.0449844 -23.196  < 2e-16 ***
+completed_mv_duration               0.0106341  0.0013851   7.677 1.62e-14 ***
+n_days_oral_nutrition_d1_41         0.0253730  0.0315963   0.803 0.421953    
+n_days_oral_nutrition_d1_42        -0.1372112  0.0413602  -3.317 0.000908 ***
+n_days_oral_nutrition_d1_43        -0.1300315  0.0649108  -2.003 0.045152 *  
+n_days_oral_nutrition_d1_44         0.0580202  0.1072891   0.541 0.588657    
+n_days_low_protein_intake_d1_41    -0.0204508  0.0520413  -0.393 0.694340    
+n_days_low_protein_intake_d1_42     0.0844011  0.0527592   1.600 0.109656    
+n_days_low_protein_intake_d1_43     0.0884355  0.0536924   1.647 0.099542 .  
+n_days_low_protein_intake_d1_44     0.0803922  0.0536455   1.499 0.133982    
+n_days_low_calorie_intake_d1_41     0.1172466  0.0500765   2.341 0.019214 *  
+n_days_low_calorie_intake_d1_42     0.1312167  0.0509665   2.575 0.010037 *  
+n_days_low_calorie_intake_d1_43     0.1302131  0.0520282   2.503 0.012324 *  
+n_days_low_calorie_intake_d1_44     0.1163758  0.0521750   2.230 0.025715 *  
+n_days_propofol_d1_41               0.0926964  0.0382526   2.423 0.015381 *  
+n_days_propofol_d1_42               0.0680032  0.0341143   1.993 0.046219 *  
+n_days_propofol_d1_43               0.1668521  0.0317011   5.263 1.41e-07 ***
+n_days_propofol_d1_44               0.1040005  0.0328488   3.166 0.001545 ** 
+apache_score                       -0.0055230  0.0008864  -6.231 4.63e-10 ***
+age                                -0.0001003  0.0003890  -0.258 0.796427    
+bmi                                -0.0010733  0.0008652  -1.241 0.214786    
+year2008                            0.0529076  0.0378775   1.397 0.162471    
+year2009                            0.1311933  0.0377600   3.474 0.000512 ***
+year2011                            0.1488102  0.0356708   4.172 3.02e-05 ***
+year2013                            0.0045450  0.0379281   0.120 0.904617    
+year2014                            0.0161881  0.0384195   0.421 0.673499    
+primary_diagnosissepsis            -0.0967012  0.0236876  -4.082 4.46e-05 ***
+primary_diagnosiscardio-vascular    0.0271577  0.0225849   1.202 0.229181    
+primary_diagnosisorthopedic/trauma -0.0923734  0.0268857  -3.436 0.000591 ***
+primary_diagnosisgastrointestinal  -0.0812191  0.0244382  -3.323 0.000889 ***
+primary_diagnosisneurologic        -0.0772964  0.0237642  -3.253 0.001143 ** 
+primary_diagnosismetabolic          0.2206915  0.0459126   4.807 1.53e-06 ***
+primary_diagnosisrenal             -0.0384441  0.0770375  -0.499 0.617758    
+primary_diagnosismissing           -0.0706630  0.0233134  -3.031 0.002437 ** 
+admission_typemedical               0.0232967  0.0226072   1.030 0.302776    
+admission_typesurgical emergency    0.0106650  0.0235641   0.453 0.650840    
+sexfemale                           0.0424589  0.0126146   3.366 0.000763 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Approximate significance of smooth terms:
+                              edf Ref.df  Chi.sq p-value    
+s(tend):transition1->4     6.8819      9  559.15  <2e-16 ***
+s(tend):transition1->5     3.0120      9  152.60  <2e-16 ***
+s(tend):transition2->1     8.0664      9 1992.58  <2e-16 ***
+s(tend):transition2->5     0.9939      9   85.92  <2e-16 ***
+s(tend):transition3->2     6.3408      9  826.03  <2e-16 ***
+s(tend):transition3->5     6.1774      9  161.30  <2e-16 ***
+s(icu_id):transition1->4 709.9590   1075 2217.81  <2e-16 ***
+s(icu_id):transition1->5 277.0668   1075  439.69  <2e-16 ***
+s(icu_id):transition2->1 856.9281   1094 3884.18  <2e-16 ***
+s(icu_id):transition2->5 187.5337   1095  249.45  <2e-16 ***
+s(icu_id):transition3->2 641.3808   1105 1611.38  <2e-16 ***
+s(icu_id):transition3->5 402.8440   1105  805.47  <2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+R-sq.(adj) =  0.0926   Deviance explained = 18.4%
+fREML = 9.0433e+05  Scale est. = 1         n = 852184
+> summary(baseline_sim)
+
+Family: binomial 
+Link function: logit 
+
+Formula:
+ped_status ~ transition + s(tend, by = transition, bs = "cr") + 
+    completed_mv_duration + n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + 
+    n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + apache_score + 
+    age + bmi + year + primary_diagnosis + admission_type + sex + 
+    s(icu_id, bs = "re", by = transition)
+
+Parametric coefficients:
+                                     Estimate Std. Error z value Pr(>|z|)    
+(Intercept)                        -3.4839316  0.0707778 -49.223  < 2e-16 ***
+transition1->5                     -0.5746641  0.0317596 -18.094  < 2e-16 ***
+transition2->1                      2.2744820  0.0488118  46.597  < 2e-16 ***
+transition2->5                     -0.7403516  0.0785627  -9.424  < 2e-16 ***
+transition3->2                      0.7781558  0.0375944  20.699  < 2e-16 ***
+transition3->5                     -0.3564649  0.0472321  -7.547 4.45e-14 ***
+completed_mv_duration              -0.0022635  0.0016688  -1.356 0.174995    
+n_days_oral_nutrition_d1_41         0.0677635  0.0332286   2.039 0.041419 *  
+n_days_oral_nutrition_d1_42        -0.1272532  0.0428404  -2.970 0.002974 ** 
+n_days_oral_nutrition_d1_43         0.0451289  0.0675289   0.668 0.503948    
+n_days_oral_nutrition_d1_44         0.0734381  0.1152556   0.637 0.524010    
+n_days_low_protein_intake_d1_41     0.0011990  0.0555922   0.022 0.982792    
+n_days_low_protein_intake_d1_42     0.0454096  0.0561309   0.809 0.418518    
+n_days_low_protein_intake_d1_43     0.0821240  0.0571867   1.436 0.150983    
+n_days_low_protein_intake_d1_44     0.0518619  0.0567830   0.913 0.361066    
+n_days_low_calorie_intake_d1_41     0.0707411  0.0528501   1.339 0.180726    
+n_days_low_calorie_intake_d1_42     0.1367925  0.0534951   2.557 0.010555 *  
+n_days_low_calorie_intake_d1_43     0.1030179  0.0545885   1.887 0.059137 .  
+n_days_low_calorie_intake_d1_44     0.0959147  0.0544297   1.762 0.078040 .  
+n_days_propofol_d1_41               0.1036486  0.0412010   2.516 0.011880 *  
+n_days_propofol_d1_42               0.0783788  0.0358362   2.187 0.028732 *  
+n_days_propofol_d1_43               0.1204700  0.0334257   3.604 0.000313 ***
+n_days_propofol_d1_44               0.0941818  0.0349691   2.693 0.007075 ** 
+apache_score                        0.0016998  0.0009372   1.814 0.069724 .  
+age                                 0.0035176  0.0004188   8.399  < 2e-16 ***
+bmi                                -0.0005811  0.0009359  -0.621 0.534697    
+year2008                           -0.0067263  0.0309481  -0.217 0.827943    
+year2009                            0.0485164  0.0308803   1.571 0.116156    
+year2011                            0.0827158  0.0290337   2.849 0.004386 ** 
+year2013                           -0.0480559  0.0313588  -1.532 0.125411    
+year2014                           -0.0413776  0.0316651  -1.307 0.191306    
+primary_diagnosissepsis            -0.1151894  0.0254446  -4.527 5.98e-06 ***
+primary_diagnosiscardio-vascular    0.0117095  0.0241772   0.484 0.628160    
+primary_diagnosisorthopedic/trauma -0.1233368  0.0288269  -4.279 1.88e-05 ***
+primary_diagnosisgastrointestinal  -0.1429313  0.0266534  -5.363 8.20e-08 ***
+primary_diagnosisneurologic        -0.0984668  0.0253089  -3.891 1.00e-04 ***
+primary_diagnosismetabolic          0.0893659  0.0497885   1.795 0.072668 .  
+primary_diagnosisrenal             -0.0683246  0.0822805  -0.830 0.406321    
+primary_diagnosismissing           -0.1086068  0.0249897  -4.346 1.39e-05 ***
+admission_typemedical              -0.0194011  0.0244130  -0.795 0.426786    
+admission_typesurgical emergency    0.0268566  0.0260438   1.031 0.302441    
+sexfemale                           0.0428944  0.0138618   3.094 0.001972 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Approximate significance of smooth terms:
+                              edf Ref.df   Chi.sq p-value    
+s(tend):transition1->4     8.3301      9 4448.153  <2e-16 ***
+s(tend):transition1->5     5.8297      9  385.638  <2e-16 ***
+s(tend):transition2->1     6.0459      9 1423.733  <2e-16 ***
+s(tend):transition2->5     5.5068      9  153.979  <2e-16 ***
+s(tend):transition3->2     6.0413      9  325.751  <2e-16 ***
+s(tend):transition3->5     7.0402      9  274.635  <2e-16 ***
+s(icu_id):transition1->4 273.5500   1087  385.652  <2e-16 ***
+s(icu_id):transition1->5 288.7897   1087  428.075  <2e-16 ***
+s(icu_id):transition2->1 636.5555   1099 1837.068  <2e-16 ***
+s(icu_id):transition2->5   0.9136   1100    0.915   0.476    
+s(icu_id):transition3->2 355.2588   1101  549.409  <2e-16 ***
+s(icu_id):transition3->5 259.0622   1102  382.313  <2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+R-sq.(adj) =  0.152   Deviance explained = 19.3%
+fREML = 6.4267e+05  Scale est. = 1         n = 592786
+> 
+> summary(dgp)
+
+Family: binomial 
+Link function: cloglog 
+
+Formula:
+ped_status ~ transition + ti(tend, by = transition, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_1_4, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_1_5, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_2_1, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_2_5, bs = "ts", 
+    k = 10) + ti(tend, completed_mv_duration, by = trans_1_4, 
+    bs = c("ts", "ts"), k = c(10, 10)) + ti(tend, completed_mv_duration, 
+    by = trans_1_5, bs = c("ts", "ts"), k = c(10, 10)) + ti(tend, 
+    completed_mv_duration, by = trans_2_1, bs = c("ts", "ts"), 
+    k = c(10, 10)) + ti(tend, completed_mv_duration, by = trans_2_5, 
+    bs = c("ts", "ts"), k = c(10, 10)) + ti(apache_score, by = transition, 
+    bs = "ts", k = 10) + ti(tend, apache_score, by = transition, 
+    bs = c("ts", "ts"), k = c(10, 10)) + s(age, by = transition, 
+    bs = "ts", k = 10) + s(bmi, by = transition, bs = "ts", k = 10) + 
+    n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + 
+    n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + year + 
+    primary_diagnosis + admission_type + sex + s(icu_id, bs = "re", 
+    by = transition)
+
+Parametric coefficients:
+                                     Estimate Std. Error z value Pr(>|z|)    
+(Intercept)                        -4.7067057  0.2552355 -18.441  < 2e-16 ***
+transition1->5                     -0.0365449  0.3334338  -0.110 0.912725    
+transition2->1                      2.8641186  0.2952893   9.699  < 2e-16 ***
+transition2->5                      0.0566097  0.3663080   0.155 0.877183    
+transition3->2                      1.3881061  0.2534053   5.478 4.31e-08 ***
+transition3->5                      0.3022419  0.2608281   1.159 0.246547    
+n_days_oral_nutrition_d1_41         0.0294852  0.0296736   0.994 0.320393    
+n_days_oral_nutrition_d1_42        -0.1027802  0.0392647  -2.618 0.008854 ** 
+n_days_oral_nutrition_d1_43        -0.0830144  0.0613895  -1.352 0.176293    
+n_days_oral_nutrition_d1_44         0.0946191  0.1017949   0.930 0.352626    
+n_days_low_protein_intake_d1_41    -0.0324143  0.0493885  -0.656 0.511623    
+n_days_low_protein_intake_d1_42     0.0650211  0.0500662   1.299 0.194046    
+n_days_low_protein_intake_d1_43     0.0580729  0.0509267   1.140 0.254152    
+n_days_low_protein_intake_d1_44     0.0448941  0.0507487   0.885 0.376353    
+n_days_low_calorie_intake_d1_41     0.1192247  0.0475174   2.509 0.012105 *  
+n_days_low_calorie_intake_d1_42     0.1302665  0.0483508   2.694 0.007056 ** 
+n_days_low_calorie_intake_d1_43     0.1356066  0.0493259   2.749 0.005974 ** 
+n_days_low_calorie_intake_d1_44     0.1284705  0.0494569   2.598 0.009387 ** 
+n_days_propofol_d1_41               0.1087740  0.0358968   3.030 0.002444 ** 
+n_days_propofol_d1_42               0.0713036  0.0320951   2.222 0.026308 *  
+n_days_propofol_d1_43               0.1538434  0.0298204   5.159 2.48e-07 ***
+n_days_propofol_d1_44               0.0887483  0.0309471   2.868 0.004134 ** 
+year2008                            0.0366907  0.0359522   1.021 0.307472    
+year2009                            0.1184678  0.0358242   3.307 0.000943 ***
+year2011                            0.1313021  0.0338501   3.879 0.000105 ***
+year2013                           -0.0075857  0.0359978  -0.211 0.833100    
+year2014                            0.0035985  0.0365131   0.099 0.921493    
+primary_diagnosissepsis            -0.0975093  0.0222555  -4.381 1.18e-05 ***
+primary_diagnosiscardio-vascular    0.0149747  0.0211730   0.707 0.479408    
+primary_diagnosisorthopedic/trauma -0.0950849  0.0253764  -3.747 0.000179 ***
+primary_diagnosisgastrointestinal  -0.0810121  0.0230068  -3.521 0.000430 ***
+primary_diagnosisneurologic        -0.0697273  0.0223559  -3.119 0.001815 ** 
+primary_diagnosismetabolic          0.1986550  0.0424496   4.680 2.87e-06 ***
+primary_diagnosisrenal             -0.0505534  0.0724290  -0.698 0.485194    
+primary_diagnosismissing           -0.0801444  0.0219122  -3.658 0.000255 ***
+admission_typemedical               0.0114784  0.0212557   0.540 0.589186    
+admission_typesurgical emergency   -0.0003233  0.0221245  -0.015 0.988342    
+sexfemale                           0.0410771  0.0118533   3.465 0.000529 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Approximate significance of smooth terms:
+                                               edf Ref.df   Chi.sq  p-value    
+ti(tend):transition1->4                    6.52152      9   35.095  < 2e-16 ***
+ti(tend):transition1->5                    1.18368      9   21.386  < 2e-16 ***
+ti(tend):transition2->1                    1.22044      9   56.977  < 2e-16 ***
+ti(tend):transition2->5                    1.00051      9   11.328 1.39e-06 ***
+ti(tend):transition3->2                    6.14959      9  433.202  < 2e-16 ***
+ti(tend):transition3->5                    7.61420      9  164.275  < 2e-16 ***
+ti(completed_mv_duration):trans_1_4        2.00212      9   94.490  < 2e-16 ***
+ti(completed_mv_duration):trans_1_5        1.06228      9   26.822  < 2e-16 ***
+ti(completed_mv_duration):trans_2_1        1.40438      9   70.540  < 2e-16 ***
+ti(completed_mv_duration):trans_2_5        0.93755      9    9.430 1.95e-05 ***
+ti(tend,completed_mv_duration):trans_1_4  20.53724     81  239.481  < 2e-16 ***
+ti(tend,completed_mv_duration):trans_1_5  14.30436     81   66.545  < 2e-16 ***
+ti(tend,completed_mv_duration):trans_2_1  29.20948     81  394.007  < 2e-16 ***
+ti(tend,completed_mv_duration):trans_2_5  15.16468     81   77.512  < 2e-16 ***
+ti(apache_score):transition1->4            1.82056      9   55.517 2.61e-06 ***
+ti(apache_score):transition1->5            1.11991      9   46.385  < 2e-16 ***
+ti(apache_score):transition2->1            0.87852      9    9.247 0.007873 ** 
+ti(apache_score):transition2->5            1.02390      9   17.403 2.04e-05 ***
+ti(apache_score):transition3->2            1.16140      9   34.058  < 2e-16 ***
+ti(apache_score):transition3->5            1.08861      9   37.331  < 2e-16 ***
+ti(tend,apache_score):transition1->4       1.70963     81   12.555 0.001467 ** 
+ti(tend,apache_score):transition1->5       1.96230     81    8.603 0.006442 ** 
+ti(tend,apache_score):transition2->1       1.72840     81   11.670 0.002107 ** 
+ti(tend,apache_score):transition2->5       4.16667     80   17.269 0.000272 ***
+ti(tend,apache_score):transition3->2       1.05664     80    2.721 0.071163 .  
+ti(tend,apache_score):transition3->5       3.63010     81   19.326 8.26e-05 ***
+s(age):transition1->4                      1.71738      9  195.944  < 2e-16 ***
+s(age):transition1->5                      1.70619      9  265.596  < 2e-16 ***
+s(age):transition2->1                      0.60612      9    2.759 0.112616    
+s(age):transition2->5                      1.33604      9  112.922  < 2e-16 ***
+s(age):transition3->2                      2.66672      9   29.338 7.06e-05 ***
+s(age):transition3->5                      1.24082      9  112.639  < 2e-16 ***
+s(bmi):transition1->4                      2.92585      9   86.339  < 2e-16 ***
+s(bmi):transition1->5                      0.62784      9    1.716 0.115977    
+s(bmi):transition2->1                      0.05489      9    0.063 0.299227    
+s(bmi):transition2->5                      0.67389      9    2.138 0.082028 .  
+s(bmi):transition3->2                      2.87091      9   18.165 0.002293 ** 
+s(bmi):transition3->5                      2.75022      9   40.312 8.92e-07 ***
+s(icu_id):transition1->4                 737.90306   1075 2457.908  < 2e-16 ***
+s(icu_id):transition1->5                 242.55724   1075  360.759  < 2e-16 ***
+s(icu_id):transition2->1                 821.70098   1094 3099.026  < 2e-16 ***
+s(icu_id):transition2->5                 137.16348   1095  168.649 1.10e-05 ***
+s(icu_id):transition3->2                 651.74820   1104 1672.341  < 2e-16 ***
+s(icu_id):transition3->5                 395.89798   1105  789.041  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+R-sq.(adj) =  0.0967   Deviance explained = 19.2%
+fREML = 9.0326e+05  Scale est. = 1         n = 852184
+> summary(model_mgcv_sim)
+
+Family: binomial 
+Link function: cloglog 
+
+Formula:
+ped_status ~ transition + ti(tend, by = transition, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_1_4, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_1_5, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_2_1, bs = "ts", 
+    k = 10) + ti(completed_mv_duration, by = trans_2_5, bs = "ts", 
+    k = 10) + ti(tend, completed_mv_duration, by = trans_1_4, 
+    bs = c("ts", "ts"), k = c(10, 10)) + ti(tend, completed_mv_duration, 
+    by = trans_1_5, bs = c("ts", "ts"), k = c(10, 10)) + ti(tend, 
+    completed_mv_duration, by = trans_2_1, bs = c("ts", "ts"), 
+    k = c(10, 10)) + ti(tend, completed_mv_duration, by = trans_2_5, 
+    bs = c("ts", "ts"), k = c(10, 10)) + ti(apache_score, by = transition, 
+    bs = "ts", k = 10) + ti(tend, apache_score, by = transition, 
+    bs = c("ts", "ts"), k = c(10, 10)) + s(age, by = transition, 
+    bs = "ts", k = 10) + s(bmi, by = transition, bs = "ts", k = 10) + 
+    n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + 
+    n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 + year + 
+    primary_diagnosis + admission_type + sex + s(icu_id, bs = "re", 
+    by = transition)
+
+Parametric coefficients:
+                                    Estimate Std. Error z value Pr(>|z|)    
+(Intercept)                        -3.286134   0.065042 -50.523  < 2e-16 ***
+transition1->5                     -0.610219   0.073329  -8.322  < 2e-16 ***
+transition2->1                      2.170151   0.079876  27.169  < 2e-16 ***
+transition2->5                     -1.234200   0.139468  -8.849  < 2e-16 ***
+transition3->2                      0.697601   0.049811  14.005  < 2e-16 ***
+transition3->5                     -0.241499   0.086586  -2.789 0.005285 ** 
+n_days_oral_nutrition_d1_41         0.067469   0.030243   2.231 0.025690 *  
+n_days_oral_nutrition_d1_42        -0.122114   0.039208  -3.115 0.001842 ** 
+n_days_oral_nutrition_d1_43         0.050299   0.061918   0.812 0.416588    
+n_days_oral_nutrition_d1_44         0.069313   0.105499   0.657 0.511180    
+n_days_low_protein_intake_d1_41     0.006238   0.050864   0.123 0.902395    
+n_days_low_protein_intake_d1_42     0.048828   0.051310   0.952 0.341288    
+n_days_low_protein_intake_d1_43     0.081899   0.052197   1.569 0.116640    
+n_days_low_protein_intake_d1_44     0.053519   0.051613   1.037 0.299769    
+n_days_low_calorie_intake_d1_41     0.065093   0.048235   1.349 0.177181    
+n_days_low_calorie_intake_d1_42     0.126290   0.048825   2.587 0.009693 ** 
+n_days_low_calorie_intake_d1_43     0.094860   0.049806   1.905 0.056831 .  
+n_days_low_calorie_intake_d1_44     0.084396   0.049613   1.701 0.088929 .  
+n_days_propofol_d1_41               0.103670   0.037523   2.763 0.005730 ** 
+n_days_propofol_d1_42               0.070202   0.032683   2.148 0.031717 *  
+n_days_propofol_d1_43               0.111377   0.030485   3.654 0.000259 ***
+n_days_propofol_d1_44               0.091129   0.031872   2.859 0.004246 ** 
+year2008                           -0.014600   0.028513  -0.512 0.608618    
+year2009                            0.037911   0.028442   1.333 0.182559    
+year2011                            0.063642   0.026733   2.381 0.017284 *  
+year2013                           -0.062923   0.028876  -2.179 0.029324 *  
+year2014                           -0.061232   0.029235  -2.094 0.036221 *  
+primary_diagnosissepsis            -0.104596   0.023161  -4.516 6.30e-06 ***
+primary_diagnosiscardio-vascular    0.016588   0.021895   0.758 0.448678    
+primary_diagnosisorthopedic/trauma -0.114997   0.026322  -4.369 1.25e-05 ***
+primary_diagnosisgastrointestinal  -0.123521   0.024238  -5.096 3.47e-07 ***
+primary_diagnosisneurologic        -0.082969   0.023045  -3.600 0.000318 ***
+primary_diagnosismetabolic          0.122207   0.045404   2.692 0.007112 ** 
+primary_diagnosisrenal             -0.084393   0.075208  -1.122 0.261808    
+primary_diagnosismissing           -0.098785   0.022751  -4.342 1.41e-05 ***
+admission_typemedical              -0.026444   0.022153  -1.194 0.232583    
+admission_typesurgical emergency    0.010267   0.023633   0.434 0.663971    
+sexfemale                           0.037903   0.012583   3.012 0.002593 ** 
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+Approximate significance of smooth terms:
+                                               edf Ref.df   Chi.sq  p-value    
+ti(tend):transition1->4                  8.171e+00      9 2333.755  < 2e-16 ***
+ti(tend):transition1->5                  6.613e+00      9  261.103  < 2e-16 ***
+ti(tend):transition2->1                  6.321e+00      9  147.864  < 2e-16 ***
+ti(tend):transition2->5                  3.564e-03      9    0.002 0.370061    
+ti(tend):transition3->2                  5.825e+00      9  324.580  < 2e-16 ***
+ti(tend):transition3->5                  7.026e+00      9  271.955  < 2e-16 ***
+ti(completed_mv_duration):trans_1_4      3.037e-03      9    0.001 0.656641    
+ti(completed_mv_duration):trans_1_5      3.162e-03      9    0.001 0.503538    
+ti(completed_mv_duration):trans_2_1      4.166e-01      9    0.827 0.132698    
+ti(completed_mv_duration):trans_2_5      9.138e-01      9    7.935 0.000846 ***
+ti(tend,completed_mv_duration):trans_1_4 6.012e-03     78    0.003 0.638823    
+ti(tend,completed_mv_duration):trans_1_5 6.475e-03     79    0.005 0.441336    
+ti(tend,completed_mv_duration):trans_2_1 4.363e+00     81   35.314 3.75e-06 ***
+ti(tend,completed_mv_duration):trans_2_5 3.329e+00     80   29.918  < 2e-16 ***
+ti(apache_score):transition1->4          9.751e-01      9   16.202 9.67e-05 ***
+ti(apache_score):transition1->5          1.745e+00      9   69.008  < 2e-16 ***
+ti(apache_score):transition2->1          8.230e-03      9    0.007 0.316101    
+ti(apache_score):transition2->5          6.379e-01      9    1.708 0.076776 .  
+ti(apache_score):transition3->2          1.126e+00      9   54.618  < 2e-16 ***
+ti(apache_score):transition3->5          2.076e+00      9   96.085  < 2e-16 ***
+ti(tend,apache_score):transition1->4     5.015e+00     81   17.754 0.000691 ***
+ti(tend,apache_score):transition1->5     2.084e+00     81   12.127 0.000789 ***
+ti(tend,apache_score):transition2->1     1.816e+00     81   28.255 3.25e-05 ***
+ti(tend,apache_score):transition2->5     4.373e+00     80   28.146 5.70e-06 ***
+ti(tend,apache_score):transition3->2     1.742e-01     81    0.198 0.274755    
+ti(tend,apache_score):transition3->5     1.724e+00     81    2.868 0.121173    
+s(age):transition1->4                    1.189e+00      9   67.813  < 2e-16 ***
+s(age):transition1->5                    2.067e+00      9  908.884  < 2e-16 ***
+s(age):transition2->1                    9.679e-01      9   18.800 0.000384 ***
+s(age):transition2->5                    1.350e+00      9  105.876  < 2e-16 ***
+s(age):transition3->2                    1.014e+00      9   19.689 4.37e-05 ***
+s(age):transition3->5                    1.231e+00      9   93.987  < 2e-16 ***
+s(bmi):transition1->4                    1.015e+00      9   33.455  < 2e-16 ***
+s(bmi):transition1->5                    9.651e-01      9   16.855 6.95e-05 ***
+s(bmi):transition2->1                    5.089e-01      9    1.367 0.154063    
+s(bmi):transition2->5                    4.223e-01      9    0.728 0.188008    
+s(bmi):transition3->2                    3.286e-03      9    0.001 0.697411    
+s(bmi):transition3->5                    2.737e+00      9   25.125 1.94e-05 ***
+s(icu_id):transition1->4                 2.500e+02   1086  342.936  < 2e-16 ***
+s(icu_id):transition1->5                 2.223e+02   1086  302.643  < 2e-16 ***
+s(icu_id):transition2->1                 6.473e+02   1099 1659.283  < 2e-16 ***
+s(icu_id):transition2->5                 3.118e+00   1099    3.131 0.450435    
+s(icu_id):transition3->2                 3.526e+02   1101  544.221  < 2e-16 ***
+s(icu_id):transition3->5                 2.571e+02   1101  380.982  < 2e-16 ***
+---
+Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+R-sq.(adj) =  0.156   Deviance explained = 20.1%
+fREML = 6.4169e+05  Scale est. = 1         n = 592786
+> 
+> proc.time()
+     user    system   elapsed 
+29918.668 49199.118  3487.532 
