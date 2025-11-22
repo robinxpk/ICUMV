@@ -4,19 +4,43 @@ library(maps)
 library(viridis)
 library(tibble)
 library(ggrepel)
+library(pammtools)
+library(mgcv)
+library(patchwork)
+library(gratia)
+library(ragg)
+
 
 
 patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+patient_uncens <- patient |> filter(censored == FALSE)
+
+plot_dir <- "consulting05-2025-mv/results/plots/"
 
 ### general descriptives ###
 # location
-ggplot(patient, aes(x = sistersite)) + 
+bar_location <- ggplot(patient, aes(x = sistersite)) + 
     geom_bar() + 
     labs(
         x = "Location",
-        y = "Count"
+        y = "Count", 
+        title = "Number of Patients from each Region"
     ) + 
-    theme_minimal()
+    theme_minimal(
+        base_size = 16
+    )
+
+bar_location
+
+ggsave(
+  filename = paste0(plot_dir, "bar_location.png"), 
+  plot = bar_location,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 11,              # inches (make this larger for more panels)
+  height   = 9,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 ggplot(patient, aes(x = sistersite, fill = has_died)) + 
     geom_bar() + 
@@ -27,15 +51,30 @@ ggplot(patient, aes(x = sistersite, fill = has_died)) +
     ) + 
     theme_minimal()
 
-ggplot(patient, aes(x = sistersite, fill = has_died)) + 
+bar_death_pct_location <- ggplot(patient, aes(x = sistersite, fill = has_died)) + 
     geom_bar(position = "fill") + 
     scale_y_continuous(labels = scales::percent) +
     labs(
         x = "Location",
         y = "Percentage",
-        fill = "Has died"
+        fill = "Has died", 
+        title = "Percentage of People who died in the hospital in each region"
     ) + 
-    theme_minimal()
+    theme_minimal(
+        base_size = 16
+    )
+
+bar_death_pct_location
+
+ggsave(
+  filename = paste0(plot_dir, "bar_death_pct_location.png"), 
+  plot = bar_death_pct_location,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 12,              # inches (make this larger for more panels)
+  height   = 9,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 # year
 ggplot(patient, aes(x = year)) + 
@@ -339,13 +378,28 @@ ggplot(patient) + geom_density(aes(x = mv_duration)) +
     ) + 
     theme_minimal() 
 
-ggplot(patient, aes(x = mv_duration)) +
+bar_mv <- ggplot(patient, aes(x = mv_duration)) +
     geom_bar() + 
     labs(
         x = "Days mechanically ventilated",
-        y = "Count"
+        y = "Count", 
+        title = "Number of patients who recieved MV for a certain number of days"
     ) + 
-    theme_minimal()
+    theme_minimal(
+        base_size = 16
+    )
+
+bar_mv
+
+ggsave(
+  filename = paste0(plot_dir, "bar_mv.png"), 
+  plot = bar_mv,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 12,              # inches (make this larger for more panels)
+  height   = 9,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 ggplot(patient, aes(x = mv_duration, fill = has_died)) + 
     geom_bar() + 
@@ -356,8 +410,58 @@ ggplot(patient, aes(x = mv_duration, fill = has_died)) +
     ) + 
     theme_minimal()
 
-ggplot(patient, aes(x = mv_duration, fill = has_died)) +
+bar_mv_death <- ggplot(patient, aes(x = mv_duration, fill = has_died)) +
   geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    x = "Days mechanically ventilated",
+    y = "Percentage",
+    fill = "Has died", 
+    title = "Death rate by MV duration"
+  ) +
+  theme_minimal(
+    base_size = 16
+  )
+
+bar_mv_death
+
+ggsave(
+  filename = paste0(plot_dir, "bar_mv_death.png"), 
+  plot = bar_mv_death,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 12,              # inches (make this larger for more panels)
+  height   = 9,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+bar_mv_death_uncens <- ggplot(patient_uncens, aes(x = mv_duration, fill = has_died)) +
+  geom_bar(position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(
+    x = "Days mechanically ventilated",
+    y = "Percentage",
+    fill = "Has died", 
+    title = "Death rate by MV duration (only uncensored patients)"
+  ) +
+  theme_minimal(
+    base_size = 16
+  )
+
+bar_mv_death_uncens
+
+ggsave(
+  filename = paste0(plot_dir, "bar_mv_death_uncens.png"), 
+  plot = bar_mv_death_uncens,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 12,              # inches (make this larger for more panels)
+  height   = 9,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+ggplot(patient, aes(x = mv_duration, fill = has_died)) +
+  geom_histogram(binwidth = 3, position = "fill") +
   scale_y_continuous(labels = scales::percent) +
   labs(
     x = "Days mechanically ventilated",
@@ -374,6 +478,7 @@ ggplot(patient, aes(x = has_died, y = mv_duration))+
     ) +
     theme_minimal()
 
+cor(patient$mv_duration, patient$has_died)
 
 #####################################################
 ### Variable descriptions from the study protocol ###
@@ -488,16 +593,16 @@ create_map <- function(
     labels = NULL       # optional labels for the bins
 ) {
 
-    # --- Get world map data ---
+    # get map data 
     world_map <- map_data("world")
 
-    # --- Merge data with world map data ---
+    # merge data with map data 
     data_joined <- world_map |>
       left_join(data, by = c("region" = "country_id"))
 
-    # ==========================================================
-    # --- CONTINUOUS MODE (discrete = FALSE)
-    # ==========================================================
+
+    ## continuous ##
+
     if (!discrete) {
         p <- ggplot(
           data_joined,
@@ -509,7 +614,9 @@ create_map <- function(
             na.value = "gray90",
             limits = fill_limits
           ) +
-          theme_minimal() +
+          theme_minimal(
+            base_size = 16
+          ) +
           labs(title = title, x = NULL, y = NULL, fill = legend_title) +
           theme(
             axis.text = element_blank(),
@@ -521,11 +628,9 @@ create_map <- function(
         return(p)
     }
 
-    # ==========================================================
-    # --- DISCRETE MODE (discrete = TRUE)
-    # ==========================================================
+    ## discrete ##
 
-    # Define breaks if not provided (strictly create exactly `bins` intervals)
+    # define breaks
     if (is.null(breaks)) {
         rng <- range(data_joined$measure, na.rm = TRUE)
         # if min == max (degenerate), expand a tiny bit to avoid seq issues
@@ -533,12 +638,12 @@ create_map <- function(
         breaks <- seq(rng[1], rng[2], length.out = bins + 1)
     }
 
-    # Define labels if not provided (handle Inf properly)
+    # define labels
     if (is.null(labels)) {
         low  <- head(breaks, -1)
         high <- tail(breaks, -1)
 
-        # Robust helper: checks if vector looks integer-like, ignoring Inf/NA
+        # helper that checks if vector looks integer-like and ignores Inf/NA
         is_integer_like <- function(x) {
             x_finite <- x[is.finite(x)]
             if (length(x_finite) == 0) {
@@ -554,7 +659,7 @@ create_map <- function(
         )
 
         if (isTRUE(integer_like)) {
-            # increment lower bounds (except first) to avoid overlap
+            # avoid overlap
             low_disp <- low
             if (length(low_disp) > 1) {
                 low_disp[-1] <- low_disp[-1] + 1
@@ -566,7 +671,7 @@ create_map <- function(
             low_disp <- low
         }
 
-        # Build human-friendly labels, handle Inf upper bound cleanly
+        # labesl
         labels <- vapply(seq_along(low), function(i) {
             lo <- low_disp[i]
             hi <- high[i]
@@ -579,7 +684,7 @@ create_map <- function(
         }, FUN.VALUE = character(1))
     }
 
-    # Cut into bins and preserve levels
+    # preserve levels
     data_joined <- data_joined |>
       mutate(measure_binned = cut(
         measure,
@@ -591,7 +696,7 @@ create_map <- function(
 
     data_joined$measure_binned <- factor(data_joined$measure_binned, levels = labels)
 
-    # Inject dummy rows for bins with no data (so colors stay consistent)
+    # create dummy rows for bins so that colors stay consistent
     missing_bins <- setdiff(labels, unique(na.omit(data_joined$measure_binned)))
     if (length(missing_bins) > 0) {
       dummy_rows <- tibble(
@@ -603,7 +708,7 @@ create_map <- function(
       data_joined <- bind_rows(data_joined, dummy_rows)
     }
 
-    # Base plot for discrete mode
+    # plot (discrete mode)
     n_bins <- length(labels)
     bin_colors <- viridis(n_bins, option = "turbo")
 
@@ -617,7 +722,9 @@ create_map <- function(
         na.value = "gray90",
         drop = FALSE
       ) +
-      theme_minimal() +
+      theme_minimal(
+        base_size = 16
+      ) +
       labs(title = title, x = NULL, y = NULL, fill = legend_title) +
       theme(
         axis.text = element_blank(),
@@ -640,19 +747,31 @@ create_map(
     legend_title = "Patients"
 )
 
-create_map(
+map_patients <- create_map(
     data = country_counts, 
     title = "Number of Patients per Country", 
     legend_title = "Patients", 
     discrete = TRUE, 
-    breaks = c(1, 50, 250, 1000, 2500, 5000, Inf)
+    breaks = c(1, 50, 250, 1000, 2500, 4000, Inf)
+)
+
+map_patients
+
+ggsave(
+  filename = paste0(plot_dir, "map_patients.png"), 
+  plot = map_patients,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 11,              # inches (make this larger for more panels)
+  height   = 9,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
 )
 
 ## one plot for each year
 # 2007
 country_counts_07 <- patient |> filter(year == "2007") |> 
-    group_by(country_id) |> 
-    summarise(measure = n())
+    dplyr::group_by(country_id) |> 
+    dplyr::summarise(measure = n())
 
 create_map(
     data = country_counts_07, 
@@ -1159,88 +1278,194 @@ create_scatterplot(
 )
 
 
-###### test ##########
 
 
-create_scatterplot_test <- function(
-  data,
-  country, 
-  x, 
-  y, 
-  color = NULL,
-  size = TRUE,
-  x_label = "X-axis",
-  y_label = "Y-axis",
-  size_label = "Size",
-  color_label = "Color"
-) {
+#############################
+### events per transition ###
+#############################
 
-  # Transform dataset
-  has_color <- !is.null(color)
+# Load libraries and functions
+library(mboost)
+library(survival)
+library(ggplot2)
+library(tidyverse)
+setwd("/home/icuanalyses")
+source("consulting05-2025-mv/code/models/function.R")
 
-  data_red <- data |> select(all_of(c(country, x, y, color)))
-  colnames(data_red) <- ifelse(
-    has_color, 
-    c("country_var", "x_var", "y_var", "color_var"), 
-    c("country_var", "x_var", "y_var")
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
+  dplyr::mutate(
+    n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
+    n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
+    n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
+    n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
+  )
+patient_transitions <- create_model_df(patient_long)
+ped <- create_ped_data(patient_transitions) |> 
+  dplyr::mutate(
+    trans_1_4 = as.numeric(transition == "1->4"),
+    trans_1_5 = as.numeric(transition == "1->5"),
+    trans_2_1 = as.numeric(transition == "2->1"),
+    trans_2_5 = as.numeric(transition == "2->5")
   )
 
-  if(has_color) {
-    data_trans <- data_red |> summarise(
-        .by = country_var, 
-        x_var = mean(x_var), 
-        y_var = mean(y_var), 
-        size_var = ifelse(size, n(), NULL), 
-        color_var = mean(color_var)
-    )
-  } else {
-    data_trans <- data_red |> summarise(
-        .by = country_var, 
-        x_var = mean(x_var),
-        y_var = mean(y_var), 
-        size_var = ifelse(size, n(), NULL)
-    )
-  }
-  
-  # Build plot
-  p <- ggplot(data_trans, aes(x = x_var, y = y_var, size = size_var)) +
-    geom_point(aes(color = ifelse(has_color, color_var, NULL)), alpha = 0.7) 
-    ggrepel::geom_text_repel(aes(label = country_var), size = 3, max.overlaps = 20) +
-    scale_size_continuous(name = size_label, guide = "legend") +
+ped |> filter(ped_status == 1) |> pull(transition) |> table()
+
+ped_events <- ped |> filter(ped_status == 1)
+
+bar_events <- ggplot(ped_events, aes(x = transition)) + 
+    geom_bar() + 
     labs(
-      x = x_label,
-      y = y_label,
-      color = ifelse(has_color, color_label, NULL)
-    ) +
-    theme_minimal(base_size = 14) +
-    theme(
-      legend.position = "right",
-      panel.grid.minor = element_blank()
+        x = "Transition",
+        y = "Count", 
+        title = "Number of Events in each Transition"
+    ) + 
+    theme_minimal(
+        base_size = 16
     )
+
+bar_events
+
+######################
+### random effects ###
+######################
+
+plot_dir = "consulting05-2025-mv/code/models/dumps/"
+baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
+model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+
+mdl_base <- readRDS(baseline_filename)
+mdl_mgcv <- readRDS(model_mgcv_filename)
+
+print(mdl_mgcv)
+
+# Extract random effects using gratia
+re_country <- gratia::smooth_estimates(mdl_mgcv, select = "country_id", partial_match = TRUE)
+re_icu <- gratia::smooth_estimates(mdl_mgcv, select = "icu_id", partial_match = TRUE)
+
+# Get transition names from the model
+transitions <- levels(ped$transition)
+
+# Prepare data for plot 1: Separate random effects per transition
+plot1_data <- bind_rows(
+  # Country random effects
+  re_country %>%
+    mutate(effect_type = "country_id") %>%
+    select(transition, country_id, est = .estimate, effect_type),
   
-  print(p)
+  # ICU random effects  
+  re_icu %>%
+    mutate(effect_type = "icu_id") %>%
+    select(transition, icu_id, est = .estimate, effect_type)
+) %>%
+  filter(transition %in% transitions)
+
+# Convert to hazards (inverse logit)
+plot1_data$prob <- plogis(plot1_data$est)
+
+# Plot 1: Separate boxplots for country and ICU random effects per transition
+p1 <- ggplot(plot1_data, aes(x = effect_type, y = prob, fill = effect_type)) +
+  geom_boxplot(alpha = 0.7) +
+  facet_wrap(~ transition, scales = "free_y") +
+  labs(title = "Random Effects by Transition",
+       x = "Random Effect Type",
+       y = "Hazards") +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+print(p1)
+
+# Prepare data for plot 2: Combined random effects
+# We need to match country and ICU effects and sum them
+
+# Create mapping between ICU and country from original data
+icu_country_map <- ped %>%
+  select(icu_id, country_id) %>%
+  distinct()
+
+# Create combined effects data
+combined_effects <- data.frame()
+
+for(trans in transitions) {
+  # Get country effects for this transition
+  country_eff <- re_country %>%
+    filter(transition == trans) %>%
+    select(country_id, country_est = .estimate)
+  
+  # Get ICU effects for this transition
+  icu_eff <- re_icu %>%
+    filter(transition == trans) %>%
+    select(icu_id, icu_est = .estimate)
+  
+  if(nrow(country_eff) > 0 & nrow(icu_eff) > 0) {
+    combined_trans <- icu_eff %>%
+      left_join(icu_country_map, by = "icu_id") %>%
+      left_join(country_eff, by = "country_id") %>%
+      mutate(combined_est = icu_est + country_est,
+             combined_prob = plogis(combined_est),
+             transition = trans)
+    
+    combined_effects <- bind_rows(combined_effects, combined_trans)
+  }
 }
 
+# Remove any rows with NA values (where ICU-country mapping wasn't found)
+combined_effects <- combined_effects %>%
+  filter(!is.na(combined_est))
 
-create_scatterplot_test(patient, country = "country_id", x = "mv_duration", y = "has_died", color = "bmi"
+# Plot 2: Combined random effects per transition
+p2 <- ggplot(combined_effects, aes(x = transition, y = combined_prob, fill = transition)) +
+  geom_boxplot(alpha = 0.7) +
+  labs(title = "Combined Random Effects by Transition",
+       x = "Transition",
+       y = "Hazards") +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        legend.position = "none")
+
+print(p2)
 
 
+############################
+########## test ############
+############################
 
+ #First, let's check the structure of your ped data
+str(ped$completed_mv_duration)
+summary(ped$completed_mv_duration)
 
-test1 <- "mv_duration"
-test2 <- "has_died"
-test3 <- "country_id"
-test4 <- NULL
+# Check if there are any issues with the variable
+table(ped$completed_mv_duration, useNA = "always")
 
-patient |> summarise(
-    .by = country_id, 
-    x_var = mean(mv_duration), 
-    y_var = mean(has_died), 
-    size_var = NULL
+# Let's try a different approach - create the reference data step by step
+# First, create a minimal dataset with just the varying variables
+ref_data_minimal <- pammtools::make_newdata(
+  ped,
+  icu_id = unique(ped$icu_id),
+  transition = unique(transition),
+  tend = unique(tend)  # Use all time points instead of just median
 )
 
-
-
-test <- patient |> select(all_of(c(test3, test2, test1, test4)))
-
-colnames(test) <- c("size", "x", "y")
+# Now add the reference values for other variables manually
+ref_data <- ref_data_minimal %>%
+  dplyr::mutate(
+    completed_mv_duration = 0,
+    n_days_oral_nutrition_d1_4 = as.factor(1),
+    n_days_low_protein_intake_d1_4 = as.factor(1),
+    n_days_low_calorie_intake_d1_4 = as.factor(1),
+    n_days_propofol_d1_4 = as.factor(1),
+    apache_score = mean(ped$apache_score, na.rm = TRUE),  # Use mean instead of 0
+    age = mean(ped$age, na.rm = TRUE),
+    bmi = mean(ped$bmi, na.rm = TRUE),
+    year = as.factor("2011"),
+    primary_diagnosis = ref_primary_diagnosis,
+    admission_type = levels(ped$admission_type)[1],
+    sex = levels(ped$sex)[1],
+    country_id = levels(ped$country_id)[1]  # Add country_id with reference value
+  ) %>%
+  # Recreate the transition indicator variables
+  dplyr::mutate(
+    trans_1_4 = as.numeric(transition == "1->4"),
+    trans_1_5 = as.numeric(transition == "1->5"),
+    trans_2_1 = as.numeric(transition == "2->1"),
+    trans_2_5 = as.numeric(transition == "2->5")
+  )
