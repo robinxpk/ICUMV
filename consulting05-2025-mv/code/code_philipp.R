@@ -1,12 +1,12 @@
-# library(tidyverse)
-# library(lattice)
-# library(etm)
-# library(mvna)
-# library(lubridate)
-# library(survival)
-# library(lme4)
+ library(tidyverse)
+ library(lattice)
+ library(etm)
+ library(mvna)
+ library(lubridate)
+ library(survival)
+ library(lme4)
 
-# patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+ patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
 
 # sum(is.na(patient$mv_start_date))
 # patient |>
@@ -1092,6 +1092,94 @@
 #   theme_minimal()
 
 
+removed_patient <- readRDS("consulting05-2025-mv/data/removed_patient.Rds")
+
+table(removed_patient$comment)
+table(removed_patient$cause)
+sum(is.na(removed_patient$cause))
+
+nrow(patient)
+nrow(patient) + nrow(removed_patient) 
+# 21357, this is more than the 21100 we expected
+
+all_ids <- c(removed_patient$study_id, patient$study_id)
+length(all_ids) #21357
+all_ids |> unique() |> length()
+# 21100 unique ids, so some duplicates
+
+nrow(removed_patient) #5262
+removed_patient |> pull(study_id) |> unique() |> length() #5005
+
+nrow(patient) + 5005 # that works
+# some patients included multiple times in removed_patients
+# find them
+duplicate_ids <- table(as.character(removed_patient$study_id))
+duplicate_ids <- dup_ids[dup_ids > 1]  
+duplicate_ids
+length(duplicate_ids)
+sum(duplicate_ids)
+max(duplicate_ids)
+
+removed_patient |> filter(study_id == "2014_154208")
+removed_patient |> filter(study_id == "2010_1927")
+
+# get detailed reasons for each cause
+removed_patient |> filter(cause == "excluded") |> pull(comment) |> table()
+removed_patient |> filter(cause == "incomplete") |> pull(comment) |> table()
+removed_patient |> filter(cause == "inconsistent") |> pull(comment) |> table()
+removed_patient |> filter(cause == "missing values") |> pull(comment) |> table()
+removed_patient |> filter(cause == "unrealistic") |> pull(comment) |> table()
 
 
+# function to keep only one row/cause per patient
+remove_duplicate_id <- function(data, id_col = "study_id", 
+                                  cause_col = "cause", 
+                                  cause_priority) {
+  
+  # convert column names to symbols
+  id <- rlang::sym(id_col)
+  cause <- rlang::sym(cause_col)
+  
+  data |>
+    mutate(
+      cause_rank = match(!!cause, cause_priority)
+    ) |>
+    arrange(!!id, cause_rank) |>       # sort by id and best-ranked cause
+    group_by(!!id) |>
+    slice(1) |>                        # keep only first per id
+    ungroup() |>
+    select(-cause_rank)              
+}
 
+cause_priority <- c("excluded", "missing values", "incomplete", "inconsistent", "unrealistic")
+
+removed_pat_clean <- remove_duplicate_id(
+    removed_patient, cause_priority = cause_priority
+)
+
+nrow(removed_pat_clean)
+removed_pat_clean |> pull(study_id) |> unique() |> length()
+# everything seems in order now
+
+removed_pat_clean |> pull(cause) |> table()
+
+removed_pat_clean |> filter(cause == "excluded") |> pull(comment) |> table()
+removed_pat_clean |> filter(cause == "incomplete") |> pull(comment) |> table()
+removed_pat_clean |> filter(cause == "inconsistent") |> pull(comment) |> table()
+removed_pat_clean |> filter(cause == "missing values") |> pull(comment) |> table()
+removed_pat_clean |> filter(cause == "unrealistic") |> pull(comment) |> table()
+
+
+# check data for original dataset
+patient_sas <- haven::read_sas("sasdata/patientinfo.sas7bdat", encoding = "latin1")
+
+patient_sas |> pull(icuid) |> unique() |> length()
+patient |> pull(icu_id) |> unique() |> length()
+
+patient_sas |> pull(year) |> unique()
+# icu
+icu_sas <- haven::read_sas("sasdata/icuinfo.sas7bdat", encoding = "latin1")
+icu_sas |> pull(icuid) |> unique() |> length()
+icu_sas |> pull(countryid) |> unique() |> length()
+
+patient |> pull(country_id) |> unique() |> length()
