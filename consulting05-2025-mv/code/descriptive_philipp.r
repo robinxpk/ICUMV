@@ -395,8 +395,32 @@ ggsave(
   filename = paste0(plot_dir, "bar_mv.png"), 
   plot = bar_mv,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 12,              # inches (make this larger for more panels)
-  height   = 9,               # inches
+  width    = 15,              # inches (make this larger for more panels)
+  height   = 6,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+bar_mv_mean <- ggplot(patient, aes(x = mv_duration)) +
+    geom_bar() + 
+    geom_vline(aes(xintercept = mean(mv_duration)),color = "red", linetype = "dashed", size=1) +
+    labs(
+        x = "Days mechanically ventilated",
+        y = "Count", 
+        title = "Number of patients who recieved MV for a certain number of days"
+    ) + 
+    theme_minimal(
+        base_size = 16
+    )
+
+bar_mv_mean
+
+ggsave(
+  filename = paste0(plot_dir, "bar_mv_mean.png"), 
+  plot = bar_mv_mean,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 15,              # inches (make this larger for more panels)
+  height   = 6,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
@@ -429,8 +453,8 @@ ggsave(
   filename = paste0(plot_dir, "bar_mv_death.png"), 
   plot = bar_mv_death,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 12,              # inches (make this larger for more panels)
-  height   = 9,               # inches
+  width    = 15,              # inches (make this larger for more panels)
+  height   = 6,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
@@ -1308,7 +1332,8 @@ ped <- create_ped_data(patient_transitions) |>
     trans_2_5 = as.numeric(transition == "2->5")
   )
 
-ped |> filter(ped_status == 1) |> pull(transition) |> table()
+ped |> filter(ped_status == 1) |> pull(transition_label) |> table()
+patient_transitions |> pull(transition) |> table()
 
 ped_events <- ped |> filter(ped_status == 1)
 
@@ -1469,3 +1494,125 @@ ref_data <- ref_data_minimal %>%
     trans_2_1 = as.numeric(transition == "2->1"),
     trans_2_5 = as.numeric(transition == "2->5")
   )
+
+
+############################
+### patient journey plot ###
+############################
+
+plot_patient_journey <- function(
+    patient_data, 
+    id, # give the study_id of the patient as string, e.g. "2007_10003"
+    color_mv = FALSE # if TRUE, two line colors for explainng, completed_mv_duration, black if FALSE
+) {
+  
+# ordered states
+states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")  
+
+  # get patient
+  p <- patient_data |> filter(study_id == id)
+  
+  # Create timeline of potential transitions
+  transitions <- data.frame(
+    time = c(0,
+             p$mv_discontinued_time,
+             p$icu_discharge_time,
+             p$hospital_discharge_time,
+             p$death_time),
+    state = c("ICU: MV",
+              "ICU: No MV",
+              "Hospital",
+              "Hospital Discharge",
+              "Death"),
+    stringsAsFactors = FALSE
+  ) |> 
+    filter(!is.na(time)) |>
+    arrange(time)
+  
+  # final time either in absorbing state or at 60 days
+  absorbing_reached <- any(transitions$state %in% c("Death", "Hospital Discharge"))
+  final_time <- if (absorbing_reached) max(transitions$time) else min(60, max(transitions$time, 1, na.rm = TRUE) + 1)
+  
+  # final anchor point
+  transitions <- rbind(
+    transitions,
+    data.frame(time = final_time, state = tail(transitions$state, 1), stringsAsFactors = FALSE)
+  )
+  
+  # ensure starting point exists
+  if (transitions$time[1] != 0) {
+    transitions <- rbind(
+      data.frame(time = 0, state = "ICU: MV", stringsAsFactors = FALSE),
+      transitions
+    )
+  }
+  
+  # get mv duration
+  first_mv_end <- transitions$time[transitions$state != "ICU: MV"][1]
+  if (is.na(first_mv_end)) first_mv_end <- final_time
+  completed_mv_duration <- first_mv_end
+  
+  # create step data
+  step_rows <- list()
+  for (i in 1:(nrow(transitions) - 1)) {
+    t1 <- transitions$time[i]
+    t2 <- transitions$time[i + 1]
+    s1 <- transitions$state[i]
+    s2 <- transitions$state[i + 1]
+    
+    # horizontal segment (from t1 to t2 at state s1)
+    step_rows[[length(step_rows) + 1]] <- data.frame(time = t1, state = s1)
+    step_rows[[length(step_rows) + 1]] <- data.frame(time = t2, state = s1)
+    
+    # vertical part (when state changes)
+    if (s1 != s2) {
+      step_rows[[length(step_rows) + 1]] <- data.frame(time = t2, state = s2)
+    }
+  }
+  step_data <- do.call(rbind, step_rows)
+  
+  step_data$state <- factor(step_data$state, levels = states)
+  
+  # add color if enabled
+  if (color_mv) {
+    step_data$mv_phase <- ifelse(step_data$time < first_mv_end, "0", as.character(completed_mv_duration))
+    
+    p <- ggplot(step_data, aes(x = time, y = state, color = mv_phase)) +
+      geom_step(aes(group = 1), direction = "hv", size = 1) +
+      scale_color_manual(
+        name = "completed_mv_duration",
+        values = setNames(c("red", "blue"), c("0", as.character(completed_mv_duration)))
+      )
+  } else {
+    p <- ggplot(step_data, aes(x = time, y = state)) +
+      geom_step(aes(group = 1), direction = "hv", size = 1, color = "black")
+  }
+  
+  # final plot settings
+  p +
+    scale_y_discrete(drop = FALSE) +
+    scale_x_continuous(limits = c(0, 60), breaks = seq(0, 60, 5)) +
+    labs(
+      title = paste("State Timeline for Patient", id),
+      x = "Days",
+      y = "State"
+    ) +
+    theme_minimal(base_size = 16) +
+    theme(legend.position = if (color_mv) "bottom" else "none")
+}
+
+plot_patient_journey(patient, id = "2007_10001")
+plot_patient_journey(patient, id = "2007_10003", color_mv = TRUE)
+plot_patient_journey(patient, id = "2007_10106", color_mv = TRUE)
+
+journey_color <- plot_patient_journey(patient, id = "2007_10003", color_mv = TRUE)
+
+ggsave(
+  filename = paste0(plot_dir, "journey_color.png"), 
+  plot = journey_color,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 15,              # inches (make this larger for more panels)
+  height   = 6,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
