@@ -31,28 +31,42 @@ df_plot <- bind_rows(smooth_dfs) |>
   )
 
 # ---------------------------------------------------------
-# 3. Plot: raster + contour lines + proper blue/white/red
+# 3. Mask data outside feasible triangular regions
+# ---------------------------------------------------------
+df_plot <- df_plot %>%
+  mutate(
+    effect = case_when(
+      transition %in% c("ti(tend,completed_mv_duration):trans_2_1", "ti(tend,completed_mv_duration):trans_2_5") & completed_mv_duration - 4 >= tend ~ NA_real_,
+      transition %in% c("ti(tend,completed_mv_duration):trans_1_4", "ti(tend,completed_mv_duration):trans_1_5") & completed_mv_duration - 4 >= tend - 1 ~ NA_real_,
+      TRUE ~ effect
+    )
+  )
+
+# ---------------------------------------------------------
+# 4. Plot: raster + contour lines + true blue-white-red
 # ---------------------------------------------------------
 ggplot(df_plot, aes(x = tend,
                     y = completed_mv_duration,
                     fill = effect)) +
 
-  # Continuous surface
-  geom_raster(interpolate = TRUE) +
+  # Continuous surface, masked areas appear empty
+  geom_raster(interpolate = TRUE, na.rm = TRUE) +
 
-  # Contour lines (black or dark grey)
+  # Contour lines (only where effect is not NA)
   geom_contour(aes(z = effect),
                colour = "black",
                linewidth = 0.3,
-               alpha = 0.7) +
+               alpha = 0.7,
+               na.rm = TRUE) +
 
-  # True blue → white → red scale
+  # True blue-white-red scale
   scale_fill_gradient2(
     low  = "#2166AC",   # blue (ColorBrewer Blues 7)
     mid  = "white",
     high = "#B2182B",   # red (ColorBrewer Reds 7)
     midpoint = 0,
-    name = "Effect"
+    name = "Effect",
+    na.value = "transparent"
   ) +
 
   labs(
@@ -65,12 +79,8 @@ ggplot(df_plot, aes(x = tend,
 
   theme_minimal(base_size = 14) +
   theme(
-    panel.grid = element_line(color = "grey90"),
+    panel.grid = element_blank(),#element_line(color = "grey90"),
     strip.background = element_rect(fill = "white", colour = NA),
     strip.text = element_text(face = "bold"),
     legend.position = "right"
   )
-
-
-
-
