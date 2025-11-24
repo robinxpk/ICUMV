@@ -38,13 +38,44 @@ lapply(smooths, function(smooth){
 })
 
 # Complexity by transition
-sm <- summary(mdl)$s.table
-edf_df <- data.frame(
-  term = rownames(sm),
-  edf  = sm[, "edf"],
-  ref_df = sm[, "Ref.df"]
-)
+get_smooth_edf <- function(mod) {
+  smooths <- mod$smooth
+  edf_par <- mod$edf   # EDF per coefficient
+  
+  dplyr::bind_rows(lapply(smooths, function(s) {
+    idx <- s$first.para:s$last.para
+    tibble::tibble(
+      term = s$label,
+      edf  = sum(edf_par[idx])
+    )
+  }))
+}
+edf_df <- get_smooth_edf(mdl)
+edf_df = edf_df |> 
+  tidyr::separate(term, into = c("smooth", "transition"), sep = ":") |> 
+  dplyr::mutate(
+    nums = stringr::str_extract_all(transition, "\\d+"),   # list-column of all integers
+    from = purrr::map_int(nums, ~ as.integer(.x[1])),   # 1st integer
+    to   = purrr::map_int(nums, ~ as.integer(.x[2]))    # 2nd integer
+  ) |> 
+  dplyr::select(-nums) 
+edf_df |> 
+  dplyr::summarise(.by = c(from, to), edfs = sum(edf)) |> 
+  dplyr::mutate(transition = paste0("transition", from, "->", to)) |> 
+  dplyr::left_join(
+    ped |> 
+      dplyr::summarise(.by = transition, events = sum(ped_status)) |> dplyr::mutate(transition = paste0("transition", transition)), 
+    by = "transition"
+  ) |> 
+  dplyr::mutate(EPV = events / edfs) |> 
+  dplyr::left_join(
+    edf_df |> dplyr::mutate(re = startsWith(smooth, "s(icu_id)")) |> dplyr::filter(re) |> dplyr::select(transition, ri_edf = edf), 
+    by = "transition"
+  ) |> 
+  dplyr::select(transition, from, to, events, ri_edf, edfs, EPV)
 
+    
+  
 
 # Viz
 all_smooth_effects = all_smooth_effects |> dplyr::mutate(country_id = as.factor(NA))
