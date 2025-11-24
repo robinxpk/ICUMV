@@ -980,7 +980,7 @@ plot_martingale_resid = function(ped_data, model, variable, refit_model = FALSE)
 }
 
 
-fit_mgcv = function(ped){
+fit_mgcv = function(ped, fit_model = TRUE){
   ### Aparently, mgcv allows shrinkage towards 0 using bs = "ts" and with shrinkage = TRUE keyword (equates to double shrinkage)
   # See: https://cran.r-project.org/web/packages/mgcv/mgcv.pdf
   # > "ts" penalizes 0 space (p. 290) --> This does not seem to work at all... So I go back to cr splines since there I can display EDFs in summary
@@ -1007,30 +1007,15 @@ fit_mgcv = function(ped){
       ti(tend, by = transition, bs = "ts", k = 10) +
 
       # --- completed MV duration main effect (per transition)
-      # History - completed_mv_duration:
-      # 1) pem_fit_3rd: Allowed smooth effect of completed_mv_duration by transition. EDF suggest linear fit, so we include linearly
       ti(completed_mv_duration, by = trans_1_4, bs = "ts", k = 10) +
       ti(completed_mv_duration, by = trans_1_5, bs = "ts", k = 10) +
       ti(completed_mv_duration, by = trans_2_1, bs = "ts", k = 10) +
       ti(completed_mv_duration, by = trans_2_5, bs = "ts", k = 10) +
-      # 2) Fit transition specific linear effect 
-      # ! Do not include completed_mv_duration as overall linear effect to make sure mv:yes->... transitions are excluded
-      # I(completed_mv_duration * trans_1_4) + 
-      # I(completed_mv_duration * trans_1_5) +
-      # I(completed_mv_duration * trans_2_1) + 
-      # I(completed_mv_duration * trans_2_5) + 
+    #   I(completed_mv_duration * trans_1_4)                                             +
+    #   I(completed_mv_duration * trans_1_5)                                             +
+    #   I(completed_mv_duration * trans_2_1)                                             +
+    #   I(completed_mv_duration * trans_2_5)                                             +
 
-      # --- Pure interaction: time × completed MV duration (per transition)
-      # History - tensor tend x completed_mv_duration: 
-      # 1) pem_fit_3rd: [Same model as history - completed_mv_duration 1)]
-        # For ti(tend,completed_mv_duration):trans_2_1, EDFs are 9.007e+00 
-      # ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
-      # ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
-      # ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
-      # ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
-      # Approach: Allow for more flexibility
-      # ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(20,20)) +
-      # Same as for linear term: Include once without stratification for reference cateogry
       ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
       ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
       ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
@@ -1055,20 +1040,21 @@ fit_mgcv = function(ped){
       year                  +  
       primary_diagnosis     +  
       admission_type        +  
-      sex                   +  
+      sex                   ,
 
       # --- Random ICU effect 
       # Country random effect: transition:(country > icu_id)
       # NOTE: Because icu ids are unique per country already, adding hierarchy in mgcv is simply adding 
       # s(country_id, bs = "re", by = transition) + 
       # Random ICU Effect (frailty)
-      s(icu_id, bs = "re", by = transition),
+    #   s(icu_id, bs = "re", by = transition),
     ,
     # family   = binomial(link = "cloglog"),          
     family   = binomial(),          
     discrete = TRUE,
     select   = TRUE,               # double-penalty enables near-dropping of smooths
     method   = "fREML",
+    fit      = fit_model,
     data     = ped 
   )
 }
@@ -1077,19 +1063,41 @@ fit_mgcv = function(ped){
 
 
 # Add hazard, cumu hazard and trans probs
-get_plot_df = function(ndf, mdl, transitions, ci = FALSE, nsim = 100, alpha = 0.05){
+get_plot_df = function(ndf, mdl, transitions, ci = FALSE, nsim = 100, alpha = 0.05, obs_start_day = 4){
   # Get Identity matrix with column / row names corresponding to all observed transitions
   diag_transition_matrix = get_named_transition_matrix(transitions)
 
   ndf$hazard = predict(mdl, type="response", newdata = ndf)
+  ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
+# #   ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1) & !(startsWith(as.character(ndf$transition), "3")), "hazard"] = 0
+#   ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1), "hazard"] = 0
+  # Leaving mv before completed_mv_duration ended is not possible
+  ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1), "hazard"] = 0
+  # Leave mv:yes right when completed_mv_duration end, i.e. EVERYONE with mv_completed_duration has to leave mv:yes at that point in time
+  # --> Make other hazards sum up to one 
+#   ndf[ndf$completed_mv_duration == ndf$tend + (obs_start_day - 1), "hazard"] = ndf |> 
+#     dplyr::filter(completed_mv_duration == tend + (obs_start_day - 1)) |> 
+#     dplyr::select(transition, from, completed_mv_duration, hazard) |> 
+#     dplyr::mutate(.by = c(from, completed_mv_duration), all_cause_hazard = sum(hazard)) |> 
+#     dplyr::mutate(cond_hazard = hazard / all_cause_hazard) |> 
+#     dplyr::pull(cond_hazard)
 
   ndf = ndf |> 
-    dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) |> 
-    dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
-    dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) |>
-    dplyr::mutate(
-      cumu_hazard = cumsum(hazard)
-    ) |> 
+    dplyr::group_by(
+        age, apache_score, bmi, year, primary_diagnosis, admission_type, sex,  
+        n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, 
+        completed_mv_duration, transition
+    ) |>
+    dplyr::arrange(
+        age, apache_score, bmi, year, year, primary_diagnosis, admission_type, sex,  
+        n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, 
+        completed_mv_duration, transition, tend
+    ) 
+  ndf = ndf |>
+    # Dont need it
+    # dplyr::mutate(
+    #   cumu_hazard = cumsum(hazard)
+    # ) |> 
     add_trans_prob(diag_transition_matrix)
 
   if (ci) {
@@ -1105,18 +1113,16 @@ get_plot_df = function(ndf, mdl, transitions, ci = FALSE, nsim = 100, alpha = 0.
     data = data |> dplyr::ungroup(transition) |> dplyr::mutate(trans_prob = NA)
     # List of hazards matrices at each time for each grouping factor
     hazard_matrix_list =  data |> 
-      dplyr::group_map(.f = ~ get_transition_matrices(data = .x, diag_transition_matrix = diag_transition_matrix, tend_min = 1, tend_max = 57))
+      dplyr::group_map(.f = ~ get_transition_matrices(data = .x, diag_transition_matrix = diag_transition_matrix, tend_min = min(data$tend), tend_max = max(data$tend)))
 
     for (group_idx in unique(dplyr::group_indices(data))) {
       hazard_matrices = hazard_matrix_list[[group_idx]]
       trans_probs = Reduce("%*%", hazard_matrices, accumulate = TRUE)
-      
-      data <- data |> 
+      data[data |> dplyr::group_indices() == group_idx, ] = data[data |> dplyr::group_indices() == group_idx, ] |> 
         dplyr::rowwise() |> 
         dplyr::mutate(
           trans_prob = trans_probs[[tend]][from, to]
-        ) |> 
-        dplyr::ungroup()
+        ) 
     }
 
     return(data)
@@ -1164,11 +1170,11 @@ get_plot_df = function(ndf, mdl, transitions, ci = FALSE, nsim = 100, alpha = 0.
 
 ### Add CIs for transition probabilitiy
 # Based on pammtools: https://github.com/adibender/pammtools/blob/master/R/add-functions.R
-add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha){
+add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha, obs_start_day = 4){
   newdata = newdata |> 
-    dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) |> 
-    dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
-    dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) 
+    dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
+    # dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
+    # dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) 
 
   X     <- mgcv::predict.gam(object, newdata = newdata, type = "lpmatrix")
   coefs <- coef(object)
@@ -1184,11 +1190,14 @@ add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha){
   sim_fit_mat <- apply(sim_coef_mat, 1, function(z) fam$linkinv(X %*% z))
 
   # create list with replicated newdata
-  nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "intlen")], simplify=F))
+  nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "completed_mv_duration")], simplify=F))
 
   # add cumu-hazard in each element and calculate trans_prob with perturbed hazards
   nlst <- lapply(1:nsim, function(i) {
     nlst[[i]] <- cbind(nlst[[i]], hazard = sim_fit_mat[, i]) # add hazard
+    # Set the hazards where completed_mv_duration > tend to 0! 
+        # bzw. we start observations LATER than day 1 --> on time 0, the mv duration may be alrger than 0
+    nlst[[i]][nlst[[i]]$completed_mv_duration > nlst[[i]]$tend + (obs_start_day - 1), "hazard"] = 0
     nlst[[i]] = nlst[[i]] |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
 
     # Get transition probabilities based on hazards
