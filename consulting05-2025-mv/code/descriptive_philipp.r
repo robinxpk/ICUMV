@@ -9,10 +9,19 @@ library(mgcv)
 library(patchwork)
 library(gratia)
 library(ragg)
-
+library(broom)
+library(forcats)
 
 
 patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
+  dplyr::mutate(
+    n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
+    n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
+    n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
+    n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
+  )
+
 patient_uncens <- patient |> filter(censored == FALSE)
 
 plot_dir <- "consulting05-2025-mv/results/plots/"
@@ -1616,3 +1625,62 @@ ggsave(
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
+
+
+
+#####################
+### errorbar plot ###
+#####################
+
+model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+mdl <- readRDS(model_mgcv_filename)
+
+summary(mdl)
+
+str(patient_long$sex)
+
+# confounders of interest 
+confounders <- c(
+  "n_days_oral_nutrition_d1_4",
+  "n_days_low_protein_intake_d1_4",
+  "n_days_low_calorie_intake_d1_4",
+  "n_days_propofol_d1_4",
+  "year",
+  "primary_diagnosis",
+  "admission_type",
+  "sex"
+)
+
+
+error_bar_plot <- function(model, confounders) {
+  # get coeffs
+  coef_df <- broom::tidy(model, parametric = TRUE)
+
+  # keep only relevant confounder terms
+  cat_conf_df <- coef_df |>
+    filter(term != "(Intercept)") |>
+    filter(
+      Reduce(`|`, lapply(confounders, function(x) grepl(x, term)))
+    )
+
+  # compute 95% confint
+  cat_conf_df <- cat_conf_df %>%
+    mutate(
+      lower = estimate - 1.96 * std.error,
+      upper = estimate + 1.96 * std.error
+    )
+  
+  # plot
+  ggplot(cat_conf_df, aes(x = estimate, y = fct_reorder(term, estimate))) + # only y = term if categories should stay together
+    geom_point(size = 3) +
+    geom_errorbarh(aes(xmin = lower, xmax = upper), height = 0.25) +
+    geom_vline(xintercept = 0, linetype = "dashed", alpha = 0.5) +
+    labs(
+      title = "Fixed Effects of Categorical Confounders",
+      x = "Estimate (log-odds)",
+      y = "Confounder"
+    ) +
+    theme_minimal(base_size = 12)
+}
+
+error_bar_plot(mdl, confounders)
