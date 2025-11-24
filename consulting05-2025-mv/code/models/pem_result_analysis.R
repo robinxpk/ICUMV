@@ -250,7 +250,7 @@ ggsave(
 # Transition Probabilities
 ## ---
 transprobs_usual = plot_usual_df|>
-  dplyr::filter(icu_id == usual_icu_id) |> 
+  # dplyr::filter(icu_id == usual_icu_id) |> 
   ggplot(aes(x = tend)) +
   # geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
   geom_line(aes(y = trans_prob, color = as.factor(completed_mv_duration))) +
@@ -273,10 +273,10 @@ ggsave(
 ### cond probs plot
 ndf_pplot <- pammtools::make_newdata(
   ped,
-  icu_id = as.factor(usual_icu_id),
+  # icu_id = as.factor(usual_icu_id),
   transition = unique(transition),
   tend = unique(tend),
-  completed_mv_duration = unique(completed_mv)
+  completed_mv_duration = unique(completed_mv_duration)
 ) |> 
   # Following variables are actually wrong or disrupt the data
   dplyr::select(-transition_label, -has_completed_mv) |> 
@@ -345,6 +345,15 @@ distr |>
   ) |> 
   ggplot(aes(x = completed_mv_duration, y = probability, fill = state)) +
   geom_col()
+
+
+
+
+
+############################################## 
+# Time plot in 
+GGally::ggpairs(patient_long |> dplyr::select(time, admission_type, primary_diagnosis, age, sex, bmi))
+
 
 # # "Integrate out" covariates to display plot only conditional 
 # # We are only interesting in completed_mv as during mv, the exposure is time itself 
