@@ -221,6 +221,8 @@ ggplot(ndf, aes(x = tend)) +
   
   # Stepwise hazard (palliative-extubation adjusted)
   geom_step(aes(y = haz_pe2, color = "Adjusted (PE2)"), size = 1) +
+
+  # TODO: add CIs
   
   # Facet by transition, one plot per transition
   facet_wrap(~ transition, scales = "free_y", labeller = labeller(transition = transition_labels)) +
