@@ -28,6 +28,7 @@ libs = c(
     "languageserver", # Required for R extension
     # "mlr3", "mlr3learners", "mlr3viz", "randomForestSRC","pracma", # ML packages
     # "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
+    "msm",
     "pammtools" # For Piecewise exponential models
 )
 install.packages(libs)
