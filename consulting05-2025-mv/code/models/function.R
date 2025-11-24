@@ -1040,7 +1040,7 @@ fit_mgcv = function(ped, fit_model = TRUE){
       year                  +  
       primary_diagnosis     +  
       admission_type        +  
-      sex                   ,
+      sex                   +
 
       # --- Random ICU effect 
       # Country random effect: transition:(country > icu_id)
@@ -1048,6 +1048,7 @@ fit_mgcv = function(ped, fit_model = TRUE){
       # s(country_id, bs = "re", by = transition) + 
       # Random ICU Effect (frailty)
     #   s(icu_id, bs = "re", by = transition),
+      s(icu_id, bs = "re"),
     ,
     # family   = binomial(link = "cloglog"),          
     family   = binomial(),          
@@ -1060,27 +1061,69 @@ fit_mgcv = function(ped, fit_model = TRUE){
 }
 
 
+enforce_deterministic_mvyes_hazards = function(ndf, obs_start_day, mvyes_state_idx = "3"){
+    grab_relevant_hazards = function(data){
+        data |> dplyr::filter(from != mvyes_state_idx, completed_mv_duration <= tend) |> dplyr::pull(hazard) 
+    }
+    # If completed_mv_duration is used as covariate in the model, the inital patient jounrey ins acutally deterministic
+    # i.e. we enforce everyone with a given mv_duration to stay exactly that duration in mv:yes
+    # Thus: 
+        # - set hazards to 0 while patient has to remain in mv:yes
+        # - set hazards to 1 while patient left mv:yes 
+        # - use conditional cause specific hazards [conditioned on "any cause"] when tend == completed_mv_duration 
+            # --> i.e. divide cause specific hazards by all cause hazard at t
 
+    data_grouping = dplyr::group_vars(ndf)
+    ndf = ndf |> dplyr::ungroup()
+
+    init_ndf = ndf
+    # Save the currently calculated hazards to plot them as sanity display
+    ndf$ghost_hazard = ndf$hazard
+    # Hazard to 0 where patient must still remain in mv:yes bc completed_mv_duration is larger than time spent in state
+    # ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1) & ndf$from == mvyes_state_idx, "hazard"] = 0
+    ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1), "hazard"] = 0
+    # Hazard to 1 as survival in state must be set to 0
+    ndf[(ndf$completed_mv_duration < ndf$tend + (obs_start_day - 1) & ndf$from == mvyes_state_idx), "hazard"] = 0
+    # # Use conditional cause specific hazard to identify the transitions
+    ndf[
+        (ndf$completed_mv_duration == ndf$tend + (obs_start_day - 1) & ndf$from == mvyes_state_idx), 
+        "hazard"
+    ] = ndf |> 
+        dplyr::filter(completed_mv_duration == tend + (obs_start_day - 1), from == mvyes_state_idx) |> 
+        dplyr::select(transition, from, completed_mv_duration, hazard) |> 
+        dplyr::mutate(.by = c(from, completed_mv_duration), all_cause_hazard = sum(hazard)) |> 
+        dplyr::mutate(cond_hazard = hazard / all_cause_hazard) |> 
+        dplyr::pull(cond_hazard)
+
+    # Check that I only adjusted the hazards leaving mv:yes
+    other_hazards_init_value = init_ndf |> grab_relevant_hazards()
+    other_hazards_post_value = ndf |> grab_relevant_hazards()
+    other_hazards_unchanged = other_hazards_init_value == other_hazards_post_value
+
+    if (!all(other_hazards_unchanged)){
+        browser()
+        # Affected hazards
+        before = init_ndf |> dplyr::filter(from != mvyes_state_idx)
+        after = ndf |> dplyr::filter(from != mvyes_state_idx) 
+        before[!other_hazards_unchanged, ] |> dplyr::select(transition, tend, completed_mv_duration)
+    }
+    ndf = ndf |> dplyr::mutate(ghost_hazard = dplyr::if_else(from == mvyes_state_idx, hazard, ghost_hazard))
+    return(ndf |> dplyr::group_by(dplyr::across(dplyr::all_of(data_grouping))))
+}
 
 # Add hazard, cumu hazard and trans probs
-get_plot_df = function(ndf, mdl, transitions, ci = FALSE, nsim = 100, alpha = 0.05, obs_start_day = 4){
+get_plot_df = function(ndf, mdl, transitions, ci_hazard = FALSE, ci_trans = FALSE, nsim = 100, alpha = 0.05, obs_start_day = 4){
+  # Allow a Flag to not adjust the hazard, i.e. an unconditional view on completed_mv_duration
+  # This is done using the flag -1 in completed_mv_duration: 
+  ignore_completed_mv_duration = all(unique(ndf$completed_mv_duration) == -1)
   # Get Identity matrix with column / row names corresponding to all observed transitions
   diag_transition_matrix = get_named_transition_matrix(transitions)
 
   ndf$hazard = predict(mdl, type="response", newdata = ndf)
   ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
-# #   ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1) & !(startsWith(as.character(ndf$transition), "3")), "hazard"] = 0
-#   ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1), "hazard"] = 0
-  # Leaving mv before completed_mv_duration ended is not possible
-  ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1), "hazard"] = 0
-  # Leave mv:yes right when completed_mv_duration end, i.e. EVERYONE with mv_completed_duration has to leave mv:yes at that point in time
-  # --> Make other hazards sum up to one 
-#   ndf[ndf$completed_mv_duration == ndf$tend + (obs_start_day - 1), "hazard"] = ndf |> 
-#     dplyr::filter(completed_mv_duration == tend + (obs_start_day - 1)) |> 
-#     dplyr::select(transition, from, completed_mv_duration, hazard) |> 
-#     dplyr::mutate(.by = c(from, completed_mv_duration), all_cause_hazard = sum(hazard)) |> 
-#     dplyr::mutate(cond_hazard = hazard / all_cause_hazard) |> 
-#     dplyr::pull(cond_hazard)
+  if (!ignore_completed_mv_duration) {
+    ndf = enforce_deterministic_mvyes_hazards(ndf, obs_start_day = obs_start_day)
+  }
 
   ndf = ndf |> 
     dplyr::group_by(
@@ -1100,12 +1143,58 @@ get_plot_df = function(ndf, mdl, transitions, ci = FALSE, nsim = 100, alpha = 0.
     # ) |> 
     add_trans_prob(diag_transition_matrix)
 
-  if (ci) {
+  if (ci_hazard){
+    ndf = ndf |> 
+        add_hazard_ci(object = mdl, nsim = nsim, alpha = alpha)
+  }
+  if (ci_trans) {
     ndf = ndf |> 
         add_trans_ci(diag_transition_matrix = diag_transition_matrix, object = mdl, nsim = nsim, alpha = alpha)
   }
 
   return(ndf |> dplyr::ungroup())
+}
+
+add_hazard_ci = function(newdata, object, nsim, alpha, obs_start_day = 4){
+  ignore_completed_mv_duration = all(unique(newdata$completed_mv_duration) == -1)
+
+  X     <- mgcv::predict.gam(object, newdata = newdata, type = "lpmatrix")
+  coefs <- coef(object)
+  V     <- object$Vp
+
+  # define groups: 1. all grouping variables -> cumu hazards, 2. all but transition -> trans_prob
+  groups_array <- dplyr::group_indices(newdata)
+  groups_trans <- newdata |> dplyr::ungroup(transition) |> dplyr::group_indices()
+
+  # Use object to identify used family which contains the link / respose function
+  fam = object$family
+  sim_coef_mat <- mvtnorm::rmvnorm(nsim, mean = coefs, sigma = V)
+  sim_fit_mat <- apply(sim_coef_mat, 1, function(z) fam$linkinv(X %*% z))
+
+  # create list with replicated newdata
+  nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "completed_mv_duration", "from")], simplify=F))
+
+  # add cumu-hazard in each element and calculate trans_prob with perturbed hazards
+  nlst <- lapply(1:nsim, function(i) {
+    nlst[[i]] <- cbind(nlst[[i]], hazard = sim_fit_mat[, i]) # add hazard
+    # Set the hazards where completed_mv_duration > tend to 0! 
+        # bzw. we start observations LATER than day 1 --> on time 0, the mv duration may be alrger than 0
+
+    if (!ignore_completed_mv_duration) {
+        nlst[[i]] = enforce_deterministic_mvyes_hazards(nlst[[i]], obs_start_day = obs_start_day)
+    }
+    # nlst[[i]][nlst[[i]]$completed_mv_duration > nlst[[i]]$tend + (obs_start_day - 1), "hazard"] = 0
+    nlst[[i]] = nlst[[i]] |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
+
+    nlst[[i]]
+  })
+
+  sim_haz <- do.call(cbind, lapply(nlst, function(df) df$hazard))
+  newdata$hazard_lower <- apply(sim_haz, 1, quantile, probs = alpha / 2)
+  newdata$hazard_upper <- apply(sim_haz, 1, quantile, probs = 1 - alpha / 2)
+
+  newdata
+
 }
 
 
