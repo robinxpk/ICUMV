@@ -44,12 +44,12 @@ patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
     n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
   )
 #patient_long_pe2 <- readRDS("consulting05-2025-mv/data/patient_long_pall_ex_2d.Rds") |>
-  dplyr::mutate(
-    n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
-    n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
-    n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
-    n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
-  )
+  # dplyr::mutate(
+  #   n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
+  #   n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
+  #   n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
+  #   n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
+  # )
 
 patient_transitions = create_model_df(
     patient_long,
@@ -124,7 +124,7 @@ summary(patient_transitions |> dplyr::filter(transition == '1->4'))
 
 ### SAME AS MAIN RESULT ANALYSIS, GLOBAL MEAN / MEDIAN
 ndf = ped |> pammtools::make_newdata(
-  #icu_id = as.factor(usual_icu_id),  # TODO
+  icu_id = c(1577),  # "usual icu id", i.e. icu with globally smallest impact
   completed_mv_duration = min(completed_mv_duration),
   transition = unique(transition),
   tend = unique(tend)
@@ -156,14 +156,17 @@ ndf$haz = predict(model, type="response", newdata = ndf)
 ndf$haz_pe2 = predict(model_pe2, type="response", newdata = ndf)
 ndf$hr = ndf$haz_pe2 / ndf$haz
 ndf |> View()
+
 plot_df = get_plot_df(
   ndf = ndf,
   mdl = model_pe2,
-  transitions = unique(ped$transitions),
-  ci = TRUE, 
+  transition = unique(ped$transition),
+  ci_hazard = FALSE, 
+  ci_trans = FALSE, 
   nsim = 300, 
   alpha = 0.05
 )
+plot_df |> View()
 
 
 
