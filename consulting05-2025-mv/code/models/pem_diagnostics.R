@@ -11,7 +11,7 @@ setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
 # Variables
-plot_dir = "consulting05-2025-mv/code/models/dumps/"
+plot_dir = "consulting05-2025-mv/images/diagnostics/"
 baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
 baseline_sim_filename <- "consulting05-2025-mv/code/models/dumps/baseline_sim_model.Rds"
 model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
