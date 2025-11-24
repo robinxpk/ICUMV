@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit_mgcv.R &
-# PID: 13715
+# PID: 839557
 lubridate::now()
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
@@ -92,3 +92,19 @@ summary(model_mgcv)
 
 
 # mgcv::concurvity(model_mgcv, full = TRUE)
+# mgcv model blueprint
+mgcv_bp = fit_mgcv(ped = ped, fit_model = FALSE)
+
+X_df <- as.data.frame(mgcv_bp$X)  # convert to data frame
+names(X_df) <- paste0("x", seq_len(ncol(X_df)))  # clean names
+
+gee_dat <- cbind(ped[, c("ped_status", "icu_id")], X_df)
+
+# Step 2: fit GEE on that basis
+gee_fit <- geeglm(
+  ped_status ~ . - icu_id,   # all columns of X_df as covariates
+  family = binomial,
+  id     = icu_id,
+  corstr = "exchangeable",   # or "ar1", etc.
+  data   = gee_dat
+)
