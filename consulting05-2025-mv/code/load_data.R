@@ -771,6 +771,84 @@ load_data <- function(
 
     # NOTE: We filtered incomplete cases before, such that daily only consists of complete cases
 
+    daily_adv_events <- haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |> 
+        rename_cols(rename_list = daily_rename_list) |>
+        # time is the renamed study_day which starts counting at 1. We start counting at time = 0. Thus, move time to start at 0 for daily data set, too
+        dplyr::mutate(
+            time = time - 1
+        ) |>
+        # Reduce to first 4 days
+        encode_cols(encoding_triplets = daily_encoding_triplets) 
+    daily_adv_events = daily_adv_events |>  
+        # Reduce daily to some columns that look fairly interesting as marker for hidden markov
+        dplyr::select(
+            study_id, 
+            time, 
+            pn_amino_protein,
+            pn_amino_calories,
+            non_protein_calories,
+            protein_grams,
+            iv_glucose_kcal,
+            en_kcal,
+            total_calories_kcal,
+            # daily_kcal_presc,
+            insulin
+        )
+
+    adv_events <- patient_long |> 
+        dplyr::full_join(
+            daily_adv_events,
+            by = c("study_id", "time"),
+            suffix = c("", "_daily")
+        ) |> 
+        dplyr::arrange(study_id, time) |> 
+        dplyr::filter(time <= max(daily_adv_events$time)) |> 
+        dplyr::group_by(study_id) |> 
+        # Fill now missing entries with above value. 
+        # NOTE: All subjects have an event at time = 0 and daily starts at day 1 (i.e. time 0) s.t. all patients have one row to copy from
+        tidyr::fill(
+            .direction = "down", 
+            c(icu_id, 
+                combined_icu_id, 
+                country_id, 
+                event_type, 
+                year, 
+                sistersite, 
+                sex, 
+                age, 
+                admission_type, 
+                primary_diagnosis, 
+                apache_score,
+                mv_duration, 
+                time_until_icu, 
+                hospital_name, 
+                hospital_beds,
+                hospital_days,
+                icu_days,
+                city
+            )
+        ) |> 
+        # tidyr::fill(.direction = "down", all_of(daily_info_not_in_patient)) |> 
+        dplyr::ungroup() |> 
+        dplyr::select(-completed_mv_duration) |> 
+        dplyr::filter(
+            event_type %in% c(
+                "icu_admission", 
+                "mv_start", 
+                "mv_discontinued",
+                "death")
+        ) |> 
+    dplyr::group_by(study_id) |> 
+    dplyr::mutate(
+        # position of first mv_discontinued in each study_id
+        first_mv_disc = match("mv_discontinued", event_type)
+    ) |> 
+    # keep only rows up to (and including) that first mv_discontinued
+    dplyr::filter(dplyr::row_number() <= first_mv_disc | is.na(first_mv_disc)) |> 
+    dplyr::ungroup()
+
+#####################################   
+
     # Create / fix variables of interest
     daily <- daily |>
         dplyr::summarise(
@@ -905,6 +983,7 @@ load_data <- function(
     saveRDS(patient, file = paste0("consulting05-2025-mv/data/patient", filename_suffix, '.Rds'))
     saveRDS(patient_long, file = paste0("consulting05-2025-mv/data/patient_long", filename_suffix, '.Rds'))
     saveRDS(removed_patient, file = paste0("consulting05-2025-mv/data/removed_patient", filename_suffix, '.Rds'))
+    saveRDS(adv_events, file = paste0("consulting05-2025-mv/data/adv_events", filename_suffix, '.Rds'))
 
 
     # Print Info message and how many and for what reason were deleted.
