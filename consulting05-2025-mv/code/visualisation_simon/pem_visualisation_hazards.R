@@ -1,3 +1,7 @@
+library(ggplot2)
+
+
+
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
@@ -89,14 +93,23 @@ plot_df_from_mv_yes = get_plot_df(
   alpha = 0.05
 )
 
-ggplot(plot_df_from_mv_yes, aes(x = tend, y = hazard)) +
+ggplot(plot_df_from_mv_yes, aes(x = tend)) +
+
+  # CI ribbons
+  geom_ribbon(
+    aes(
+      ymin = hazard_lower,
+      ymax = hazard_upper,
+      fill = "blue"
+    ),
+    alpha = 0.15
+  ) +
   
   # Stepwise hazard
-  geom_step(color = "blue", size = 1) +
-
-  # Confidence interval (optional; will work once columns exist)
-  geom_step(aes(y = hazard_lower), linetype = "dotted", color = "black") +
-  geom_step(aes(y = hazard_upper), linetype = "dotted", color = "black") +
+  geom_step(
+    aes(y = hazard, color = "blue"),
+    size = 1
+  ) +
   
   # Facet by transition, one plot per transition
   facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
@@ -135,21 +148,18 @@ plot_df_different_completed_mv_duration = get_plot_df(
 
 
 ggplot(plot_df_different_completed_mv_duration, aes(x = tend)) +
+
+  # CI ribbons
+  geom_ribbon(
+    aes(ymin = hazard_lower, ymax = hazard_upper,
+        fill = completed_mv_duration, group = completed_mv_duration),
+    alpha = 0.15
+  ) +
   
   # Hazards for each realisation of completed_mv_duration
   geom_step(
     aes(y = hazard, color = completed_mv_duration, group = completed_mv_duration),
     size = 1
-  ) +
-  
-  # CI (uses same color, dotted line)
-  geom_step(
-    aes(y = hazard_lower, color = completed_mv_duration, group = completed_mv_duration),
-    linetype = "dotted"
-  ) +
-  geom_step(
-    aes(y = hazard_upper, color = completed_mv_duration, group = completed_mv_duration),
-    linetype = "dotted"
   ) +
   
   # Facet by transition
@@ -167,6 +177,10 @@ ggplot(plot_df_different_completed_mv_duration, aes(x = tend)) +
   ) +
 
   scale_color_manual(values = c(
+    "5" = "blue",
+    "30" = "red"
+  )) +
+  scale_fill_manual(values = c(
     "5" = "blue",
     "30" = "red"
   )) +
