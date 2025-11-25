@@ -1016,10 +1016,10 @@ fit_mgcv = function(ped, fit_model = TRUE){
     #   I(completed_mv_duration * trans_2_1)                                             +
     #   I(completed_mv_duration * trans_2_5)                                             +
 
-      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
-      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
-      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
-      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
+    #   ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
+    #   ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
+    #   ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
+    #   ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
 
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
@@ -1217,14 +1217,14 @@ add_hazard_ci = function(newdata, object, nsim, alpha, obs_start_day = 4){
     return(data)
   }
 
-  get_transition_matrices = function(data, diag_transition_matrix, tend_min, tend_max){
+  get_transition_matrices = function(data, diag_transition_matrix, tend_min, tend_max, grp = NA){
     lapply(
       tend_min:tend_max, 
-      function(t) get_transition_matrix(t = t, data = data, diag_transition_matrix = diag_transition_matrix)
+      function(t) get_transition_matrix(t = t, data = data, diag_transition_matrix = diag_transition_matrix, grp = grp)
     )
   }
 
-  get_transition_matrix = function(t, data, diag_transition_matrix){
+  get_transition_matrix = function(t, data, diag_transition_matrix, grp){
     hazards_df = data |> 
       dplyr::filter(tend == t) |> 
       dplyr::select(from, to, hazard) |> 
@@ -1241,8 +1241,8 @@ add_hazard_ci = function(newdata, object, nsim, alpha, obs_start_day = 4){
       hazard_matrix[from, to] = hazard
     }
 
-    trans_probs_t = diag(1 - rowSums(hazard_matrix)) + hazard_matrix
-    return(trans_probs_t)
+    hazards_t = diag(1 - rowSums(hazard_matrix)) + hazard_matrix
+    return(hazards_t)
   }
 
   get_named_transition_matrix = function(transitions){
@@ -1260,6 +1260,8 @@ add_hazard_ci = function(newdata, object, nsim, alpha, obs_start_day = 4){
 ### Add CIs for transition probabilitiy
 # Based on pammtools: https://github.com/adibender/pammtools/blob/master/R/add-functions.R
 add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha, obs_start_day = 4){
+  ignore_completed_mv_duration = all(unique(newdata$completed_mv_duration) == -1)
+
   newdata = newdata |> 
     dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
     # dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
@@ -1279,14 +1281,18 @@ add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha, o
   sim_fit_mat <- apply(sim_coef_mat, 1, function(z) fam$linkinv(X %*% z))
 
   # create list with replicated newdata
-  nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "completed_mv_duration")], simplify=F))
+  nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "completed_mv_duration", "from")], simplify=F))
 
   # add cumu-hazard in each element and calculate trans_prob with perturbed hazards
   nlst <- lapply(1:nsim, function(i) {
     nlst[[i]] <- cbind(nlst[[i]], hazard = sim_fit_mat[, i]) # add hazard
     # Set the hazards where completed_mv_duration > tend to 0! 
         # bzw. we start observations LATER than day 1 --> on time 0, the mv duration may be alrger than 0
-    nlst[[i]][nlst[[i]]$completed_mv_duration > nlst[[i]]$tend + (obs_start_day - 1), "hazard"] = 0
+
+    if (!ignore_completed_mv_duration) {
+        nlst[[i]] = enforce_deterministic_mvyes_hazards(nlst[[i]], obs_start_day = obs_start_day)
+    }
+    # nlst[[i]][nlst[[i]]$completed_mv_duration > nlst[[i]]$tend + (obs_start_day - 1), "hazard"] = 0
     nlst[[i]] = nlst[[i]] |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
 
     # Get transition probabilities based on hazards

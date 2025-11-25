@@ -179,7 +179,7 @@ plot_usual_df = get_plot_df(
   mdl = mdl, 
   transitions = unique(ped$transition), 
   ci_hazard = TRUE, 
-  ci_trans = FALSE,
+  ci_trans = TRUE,
   nsim = 100, 
   alpha = 0.05
 )
@@ -207,7 +207,7 @@ ggsave(
 transprobs_usual = plot_usual_df|>
   # dplyr::filter(icu_id == usual_icu_id) |> 
   ggplot(aes(x = tend)) +
-  # geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+  geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.2) +
   geom_line(aes(y = trans_prob, color = as.factor(completed_mv_duration))) +
   # geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = trans_prob)) + 
   # facet_grid(admission_type ~ transition_label, labeller = global_labeller)
@@ -232,7 +232,8 @@ ndf_pplot <- pammtools::make_newdata(
   # icu_id = as.factor(usual_icu_id),
   transition = unique(transition),
   tend = unique(tend),
-  completed_mv_duration = unique(completed_mv_duration)
+  # completed_mv_duration = unique(completed_mv_duration)
+  completed_mv_duration = 1:61
 ) |> 
   # Following variables are actually wrong or disrupt the data
   dplyr::select(-transition_label, -has_completed_mv) |> 
@@ -243,22 +244,14 @@ ndf_pplot <- pammtools::make_newdata(
     trans_2_5 = as.numeric(transition == "2->5")
   )
 
-get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, inital_state_dist = c(0, 0, 1, 0, 0)){
+get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, mv_yes_state_idx = 3, mv_no_state_idx = 2, initial_state_dist = c(0, 0, 0, 0, 0)){
+  initial_state_dist[mv_yes_state_idx] = 1
   diag_transition_matrix = get_named_transition_matrix(transitions)
 
   ndf$hazard = predict(mdl, type="response", newdata = ndf)
 
   ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
-  # Leaving mv before completed_mv_duration ended is not possible
-  ndf[ndf$completed_mv_duration > ndf$tend + (obs_start_day - 1), "hazard"] = 0
-  # Leave mv:yes right when completed_mv_duration end, i.e. EVERYONE with mv_completed_duration has to leave mv:yes at that point in time
-  # --> Make other hazards sum up to one 
-  ndf[ndf$completed_mv_duration == ndf$tend + (obs_start_day - 1), "hazard"] = ndf |> 
-    dplyr::filter(completed_mv_duration == tend + (obs_start_day - 1)) |> 
-    dplyr::select(transition, from, completed_mv_duration, hazard) |> 
-    dplyr::mutate(.by = c(from, completed_mv_duration), all_cause_hazard = sum(hazard)) |> 
-    dplyr::mutate(cond_hazard = hazard / all_cause_hazard) |> 
-    dplyr::pull(cond_hazard)
+  ndf = enforce_deterministic_mvyes_hazards(ndf, obs_start_day = obs_start_day)
 
   ndf = ndf |> 
     dplyr::group_by(
@@ -275,7 +268,7 @@ get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, init
     ndf = ndf |> dplyr::ungroup(transition) |> dplyr::mutate(trans_prob = NA)
     # List of hazards matrices at each time for each grouping factor
     hazard_matrix_list =  ndf |> 
-      dplyr::group_map(.f = ~ get_transition_matrices(data = .x, diag_transition_matrix = diag_transition_matrix, tend_min = min(ndf$tend), tend_max = max(ndf$tend)))
+      dplyr::group_map(.f = ~ get_transition_matrices(data = .x, diag_transition_matrix = diag_transition_matrix, tend_min = min(ndf$tend), tend_max = max(ndf$tend), grp = .y))
 
     trans_probs_at_fixed_t = list()
     state_dist_at_t = list()
@@ -285,7 +278,15 @@ get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, init
 
       # NOTE! Hier ist der group_idx die completed_mv_duration, NICHT time
       trans_probs_at_fixed_t[[as.character(group_idx)]] = trans_probs[[t]] 
-      state_dist_at_t[[as.character(group_idx)]] = inital_state_dist %*% trans_probs[[t]]
+      
+      # If completed_mv_duration is shorter than the day we start our analysis, 
+      # a patient ist no longer in state mv:yes, i.e. in this case, the inital state distribution is c(0, 1, 0, 0, 0)
+      init_state = initial_state_dist
+      if (group_idx <= (obs_start_day - 1)) {
+        init_state[mv_yes_state_idx] = 0
+        init_state[mv_no_state_idx] = 1
+      }
+      state_dist_at_t[[as.character(group_idx)]] = init_state %*% trans_probs[[t]]
     }
 
     return(do.call(rbind, state_dist_at_t) |> as.data.frame() |> dplyr::mutate(completed_mv_duration = dplyr::row_number()))
@@ -293,15 +294,25 @@ get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, init
 source("consulting05-2025-mv/code/models/function.R")
 distr = get_state_prob_at_t(t = 57, ndf = ndf_pplot, mdl = mdl, transitions = unique(ped$transition))
 
-distr |> 
+state_occup = distr |> 
   tidyr::pivot_longer(
     cols = !contains("completed_mv_duration"),
     names_to = "state",
     values_to = "probability"
   ) |> 
   ggplot(aes(x = completed_mv_duration, y = probability, fill = state)) +
-  geom_col()
-
+  geom_col() + 
+  geom_vline(xintercept = 4, alpha = 0.5) 
+state_occup
+ggsave(
+  filename = paste0(plot_dir, "state_occup.png"), 
+  plot = state_occup,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 12,              # inches (make this larger for more panels)
+  height   = 8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 
 
