@@ -161,9 +161,9 @@ plot_df = get_plot_df(
   ndf = ndf,
   mdl = model_pe2,
   transition = unique(ped$transition),
-  ci_hazard = FALSE, 
+  ci_hazard = TRUE, 
   ci_trans = FALSE, 
-  nsim = 300, 
+  nsim = 10, 
   alpha = 0.05
 )
 plot_df |> View()
@@ -180,17 +180,20 @@ transition_labels <- c(
 )
 
 # hazard ratios
-ggplot(ndf, aes(x = tend, y = hr)) +
+ggplot(ndf, aes(x = tend)) +
+
+  # CI ribbon (semi-transparent)
+  # geom_ribbon(
+  #   aes(ymin = hr_lower, ymax = hr_upper),
+  #   fill = "black",
+  #   alpha = 0.15
+  # ) +
   
   # Red reference line at HR = 1
   geom_hline(yintercept = 1, color = "red", size = 1) +
   
   # Stepwise hazard ratio curve
-  geom_step(color = "black", size = 1) +
-  
-  # Confidence interval (optional; will work once columns exist)
-  #geom_step(aes(y = ci_lower), linetype = "dotted", color = "black") +
-  #geom_step(aes(y = ci_upper), linetype = "dotted", color = "black") +
+  geom_step(aes(y = hr), color = "black", size = 1) +
   
   # Facet by transition if you want separate panels:
   facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
