@@ -325,7 +325,9 @@ create_ped_data <- function(patient_transitions) {
             trans_1_4 = as.numeric(transition == "1->4"),
             trans_1_5 = as.numeric(transition == "1->5"),
             trans_2_1 = as.numeric(transition == "2->1"),
-            trans_2_5 = as.numeric(transition == "2->5")
+            trans_2_5 = as.numeric(transition == "2->5"),
+            trans_3_2 = as.numeric(transition == "3->2"),
+            trans_3_5 = as.numeric(transition == "3->5")
         )
 
     return(ped |> dplyr::arrange(id, tstart))
@@ -1004,31 +1006,30 @@ fit_mgcv = function(ped, fit_model = TRUE){
       #  3->5             mv:yes->death         2384
       transition +          # parametric main effect
       # --- Time main effect (per transition)
-      ti(tend, by = transition, bs = "ts", k = 10) +
+      ti(tend, by = transition, bs = "ts", k = 5) +
 
       # --- completed MV duration main effect (per transition)
-      ti(completed_mv_duration, by = trans_1_4, bs = "ts", k = 10) +
-      ti(completed_mv_duration, by = trans_1_5, bs = "ts", k = 10) +
-      ti(completed_mv_duration, by = trans_2_1, bs = "ts", k = 10) +
-      ti(completed_mv_duration, by = trans_2_5, bs = "ts", k = 10) +
-    #   I(completed_mv_duration * trans_1_4)                                             +
-    #   I(completed_mv_duration * trans_1_5)                                             +
-    #   I(completed_mv_duration * trans_2_1)                                             +
-    #   I(completed_mv_duration * trans_2_5)                                             +
+      ti(completed_mv_duration, by = trans_1_4, bs = "ts", k = 5) +
+      ti(completed_mv_duration, by = trans_1_5, bs = "ts", k = 5) +
+      ti(completed_mv_duration, by = trans_2_1, bs = "ts", k = 5) +
+      ti(completed_mv_duration, by = trans_2_5, bs = "ts", k = 5) +
 
-    #   ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(10,10)) +
-    #   ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(10,10)) +
-    #   ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(10,10)) +
-    #   ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(10,10)) +
+      ti(tend, year,     by = trans_3_2, bs = c("ts", "fs"), k = c(5, 5)) +
+      ti(tend, year,     by = trans_3_5, bs = c("ts", "fs"), k = c(5, 5)) +
+    #   ti(tend, year,     by = trans_2_1, bs = c("ts", "fs"), k = c(5, 5)) +
+
+      ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(5,5)) +
+      ti(tend, completed_mv_duration, by = trans_1_5, bs = c("ts","ts"), k = c(5,5)) +
+      ti(tend, completed_mv_duration, by = trans_2_1, bs = c("ts","ts"), k = c(5,5)) +
+      ti(tend, completed_mv_duration, by = trans_2_5, bs = c("ts","ts"), k = c(5,5)) +
 
       # --- Time-varying effects for baseline covariates:
       # main effects of confounders: 
 
-      # s(apache_score, by = transition, bs = "ts", k = 10) +
-      s(apache_score, by = transition, bs = "ts", k = 10) + 
-    #   ti(tend, apache_score, by = transition, bs = c("ts","ts"), k = c(10,10)) +
-      s(age,          by = transition, bs = "ts", k = 10) +
-      s(bmi,          by = transition, bs = "ts", k = 10) +
+      # s(apache_score, by = transition, bs = "ts", k = 10) 
+      s(apache_score, by = transition, bs = "ts", k = 5) + 
+      s(age,          by = transition, bs = "ts", k = 5) +
+      s(bmi,          by = transition, bs = "ts", k = 5) +
 
       # --- Early nutrition summary (numeric, parametric to start)
       n_days_oral_nutrition_d1_4      +  
