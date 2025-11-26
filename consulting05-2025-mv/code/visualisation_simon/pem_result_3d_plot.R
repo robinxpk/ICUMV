@@ -6,7 +6,10 @@ library(stringr)
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 
+plot_dir = 'consulting05-2025-mv/images/simon/'
+
 model_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+#model_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv_palliative_bias_2d.Rds"
 mdl = readRDS(model_filename)
 
 # ---------------------------------------------------------
@@ -45,7 +48,14 @@ df_plot <- df_plot %>%
 # ---------------------------------------------------------
 # 4. Plot: raster + contour lines + true blue-white-red
 # ---------------------------------------------------------
-ggplot(df_plot, aes(x = tend,
+transition_labels <- c(
+  "ti(tend,completed_mv_duration):trans_1_4" = "Hospital → Hospital Discharge",
+  "ti(tend,completed_mv_duration):trans_1_5" = "Hospital → Death",
+  "ti(tend,completed_mv_duration):trans_2_1" = "ICU: No MV → Hospital",
+  "ti(tend,completed_mv_duration):trans_2_5" = "ICU: No MV → Death"
+)
+
+plot_smooth_3d = ggplot(df_plot, aes(x = tend,
                     y = completed_mv_duration,
                     fill = effect)) +
 
@@ -70,12 +80,12 @@ ggplot(df_plot, aes(x = tend,
   ) +
 
   labs(
-    x = "Time End (tend)",
+    x = "Time (tend)",
     y = "Completed MV Duration",
-    title = "Tensor Smooth: ti(tend, completed_mv_duration)"
+    title = "Smooth Tensor between Time (tend) and Completed MV Duration"
   ) +
 
-  facet_wrap(~ transition) +
+  facet_wrap(~ transition, labeller = labeller(transition = transition_labels)) +
 
   theme_minimal(base_size = 14) +
   theme(
@@ -84,3 +94,15 @@ ggplot(df_plot, aes(x = tend,
     strip.text = element_text(face = "bold"),
     legend.position = "right"
   )
+plot_smooth_3d
+
+ggsave(
+  filename = paste0(plot_dir, "pem_result_3d_plot.png"), 
+  #filename = paste0(plot_dir, "pem_result_3d_plot_pe2.png"), 
+  plot = plot_smooth_3d,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9.6,              # inches (make this larger for more panels)
+  height   = 9.6,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)

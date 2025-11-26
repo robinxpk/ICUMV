@@ -1,9 +1,10 @@
 library(ggplot2)
 
-
-
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
+
+plot_dir = 'consulting05-2025-mv/images/simon/'
+usual_icu_id = 2323
 
 
 
@@ -20,7 +21,7 @@ smooths = sub(":.*$", "", smooths_string) |> unique()
 plot_dir = "consulting05-2025-mv/images/model_fit/palliative_bias_2d/"
 
 lapply(smooths, function(smooth){
-  gratia::draw(model_pe2, select = smooth, partial_match = TRUE) |> ggplot2::ggsave(filename = paste0(plot_dir, smooth, ".png"))
+  try(gratia::draw(model_pe2, select = smooth, partial_match = TRUE) |> ggplot2::ggsave(filename = paste0(plot_dir, smooth, ".png")))
 })
 
 # re.test = F omits spline summaries
@@ -70,6 +71,7 @@ ped <- create_ped_data(patient_transitions)
 #    )
 #)
 #ped_pe2 <- create_ped_data(patient_transitions_pe2)
+ped = create_ped_data(patient_transitions)
 
 summary(patient)
 summary(patient_transitions |> dplyr::filter(transition == '3->5'))
@@ -123,9 +125,9 @@ summary(patient_transitions |> dplyr::filter(transition == '1->4'))
 
 
 ### SAME AS MAIN RESULT ANALYSIS, GLOBAL MEAN / MEDIAN
-ndf = ped |> pammtools::make_newdata(
-  icu_id = c(1577),  # "usual icu id", i.e. icu with globally smallest impact
-  completed_mv_duration = min(completed_mv_duration),
+ndf_hr_from_3 = ped |> pammtools::make_newdata(
+  icu_id = c(usual_icu_id),  # "usual icu id", i.e. icu with globally smallest impact
+  completed_mv_duration = c(0),
   transition = unique(transition),
   tend = unique(tend)
 ) |> 
@@ -135,52 +137,29 @@ dplyr::mutate(
   trans_1_4 = as.numeric(transition == "1->4"),
   trans_1_5 = as.numeric(transition == "1->5"),
   trans_2_1 = as.numeric(transition == "2->1"),
-  trans_2_5 = as.numeric(transition == "2->5"),
-  completed_mv_duration = dplyr::case_when(
-    # set completed_mv_duration = 0 if from-state is mv:yes (patient is still being mv'd)
-    #(transition %in% c('3->2', '3->5')) ~ 0,
-    # set to global second minimal element (as global min will be 0) else, to be able to plot the most amount of tends (we can only plot tend starting from completed_mv_duration)
-    TRUE ~ ped |> dplyr::filter(completed_mv_duration > min(completed_mv_duration)) |> dplyr::pull(completed_mv_duration) |> min()
-  )
+  trans_2_5 = as.numeric(transition == "2->5")
 ) |>
-dplyr::filter(
-  (transition %in% c('3->2', '3->5')) |
-  (transition %in% c('1->4', '1->5') & completed_mv_duration < tstart) |  # from hospital:  completed_mv_duration < tstart
-  (transition %in% c('2->1', '2->5') & completed_mv_duration <= tstart)   # from mv_no:     completed_mv_duration <= tstart
-)
+dplyr::filter(grepl("3->", transition))
 
 
 
 ### PLOTTING
-ndf$haz = predict(model, type="response", newdata = ndf)
-ndf$haz_pe2 = predict(model_pe2, type="response", newdata = ndf)
-ndf$hr = ndf$haz_pe2 / ndf$haz
-ndf |> View()
-
-plot_df = get_plot_df(
-  ndf = ndf,
-  mdl = model_pe2,
-  transition = unique(ped$transition),
-  ci_hazard = TRUE, 
-  ci_trans = FALSE, 
-  nsim = 10, 
-  alpha = 0.05
-)
-plot_df |> View()
-
-
-
 transition_labels <- c(
-  "1->4" = "Hospital → Discharge",
+  "1->4" = "Hospital → Hospital Discharge",
   "1->5" = "Hospital → Death",
-  "2->1" = "MV:no → Hospital",
-  "2->5" = "MV:no → Death",
-  "3->2" = "MV:yes → MV:no",
-  "3->5" = "MV:yes → Death"
+  "2->1" = "ICU: No MV → Hospital",
+  "2->5" = "ICU: No MV → Death",
+  "3->2" = "ICU: MV → ICU: No MV",
+  "3->5" = "ICU: MV → Death"
 )
 
-# hazard ratios
-ggplot(ndf, aes(x = tend)) +
+ndf_hr_from_3$haz = predict(model, newdata = ndf_hr_from_3, type = "response")
+ndf_hr_from_3$haz_pe2 = predict(model_pe2, newdata = ndf_hr_from_3, type = "response")
+ndf_hr_from_3$hr = ndf_hr_from_3$haz_pe2 / ndf_hr_from_3$haz
+
+# HRs only for transition from 3 (mv:yes)
+plot_hr_from_3_pe2 = ndf_hr_from_3 |> 
+  ggplot(aes(x = tend)) +
 
   # CI ribbon (semi-transparent)
   # geom_ribbon(
@@ -191,9 +170,103 @@ ggplot(ndf, aes(x = tend)) +
   
   # Red reference line at HR = 1
   geom_hline(yintercept = 1, color = "red", size = 1) +
+  geom_vline(xintercept = max(ndf_hr_from_3$completed_mv_duration - 3)) + 
   
   # Stepwise hazard ratio curve
+  # geom_step(aes(y = log(hr)), color = "black", size = 1) +
+  # geom_step(aes(y = log(hr_upper)), color = "black", size = 1) +
+  # geom_step(aes(y = log(hr_lower)), color = "black", size = 1) +
   geom_step(aes(y = hr), color = "black", size = 1) +
+  # geom_step(aes(y = hr_upper), color = "black", size = 1) +
+  # geom_step(aes(y = hr_lower), color = "black", size = 1) +
+  
+  # Facet by transition if you want separate panels:
+  facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
+  
+  # Axes labels
+  labs(
+    x = "Time",
+    y = "Hazard Ratio",
+    title = "Hazard Ratio Over Time",
+    subtitle = "Adjusted vs Unadjusted Multi-State Model"
+  ) +
+  
+  # Theme adjustments for white background + light grey grid
+  theme_bw() +
+  theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) + 
+  ylim(c(0, 2))
+plot_hr_from_3_pe2
+ggsave(
+  filename = paste0(plot_dir, "hazard_ratio_from_3_pe2.png"), 
+  plot = plot_hr_from_3_pe2,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 8,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+
+ndf_hr_from_1_and_2 = ped |> pammtools::make_newdata(
+  icu_id = c(usual_icu_id),  # "usual icu id", i.e. icu with globally smallest impact
+  completed_mv_duration = c(5),
+  transition = unique(transition),
+  tend = unique(tend)
+) |> 
+# Following variables are actually wrong or disrupt the data
+dplyr::select(-transition_label, -has_completed_mv) |> 
+dplyr::mutate(
+  trans_1_4 = as.numeric(transition == "1->4"),
+  trans_1_5 = as.numeric(transition == "1->5"),
+  trans_2_1 = as.numeric(transition == "2->1"),
+  trans_2_5 = as.numeric(transition == "2->5")
+) |>
+dplyr::filter(transition %in% c('1->4', '1->5', '2->1', '2->5'))
+
+plot_df = get_hazard_ratios(
+  ndf = ndf_hr_from_1_and_2,
+  # Reference Model
+  ref_model = model,
+  # Model to be compared with reference
+  cmp_model = model_pe2,
+  ci = TRUE, 
+  nsim = 5, 
+  alpha = 0.05
+)
+
+ndf_hr_from_1_and_2$haz = plot_df$hazard
+ndf_hr_from_1_and_2$haz_pe2 = plot_df$hazard_cmp
+ndf_hr_from_1_and_2$hr = plot_df$hazard_ratio
+#ndf_hr_from_1_and_2$hr_upper = plot_df$hr_upper
+#ndf_hr_from_1_and_2$hr_lower = plot_df$hr_lower
+
+# HRs only for transition from 1 and 2
+plot_hr_from_1_and_2_pe2 = ndf_hr_from_1_and_2 |> ggplot(aes(x = tend)) +
+
+  # CI ribbon (semi-transparent)
+  # geom_ribbon(
+  #   aes(ymin = hr_lower, ymax = hr_upper),
+  #   fill = "black",
+  #   alpha = 0.15
+  # ) +
+  
+  # Red reference line at HR = 1
+  geom_hline(yintercept = 1, color = "red", size = 1) +
+  geom_vline(xintercept = max(ndf_hr_from_1_and_2$completed_mv_duration - 3)) + 
+  
+  # Stepwise hazard ratio curve
+  # geom_step(aes(y = log(hr)), color = "black", size = 1) +
+  # geom_step(aes(y = log(hr_upper)), color = "black", size = 1) +
+  # geom_step(aes(y = log(hr_lower)), color = "black", size = 1) +
+  geom_step(aes(y = hr), color = "black", size = 1) +
+  # geom_step(aes(y = hr_upper), color = "black", size = 1) +
+  # geom_step(aes(y = hr_lower), color = "black", size = 1) +
   
   # Facet by transition if you want separate panels:
   facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
@@ -214,10 +287,21 @@ ggplot(ndf, aes(x = tend)) +
     strip.background = element_rect(fill = "white"),
     plot.title = element_text(size = 14, face = "bold")
   )
+plot_hr_from_1_and_2_pe2
+ggsave(
+  filename = paste0(plot_dir, "hazard_ratio_from_1_and_2_pe2.png"), 
+  plot = plot_hr_from_1_and_2_pe2,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10,              # inches (make this larger for more panels)
+  height   = 9.6,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 
+# TODO: plot from-3 individually and from-1-and-2 individually
 # hazards individually
-ggplot(ndf, aes(x = tend)) +
+plot_hazards_pe2 = ggplot(ndf_hr_both, aes(x = tend)) +
   
   # Stepwise hazard (unadjusted)
   geom_step(aes(y = haz, color = "Unadjusted"), size = 1) +
@@ -255,3 +339,13 @@ ggplot(ndf, aes(x = tend)) +
     plot.title = element_text(size = 14, face = "bold"),
     legend.position = "bottom"
   )
+plot_hazards_pe2
+ggsave(
+  filename = paste0(plot_dir, "hazards_pe2.png"), 
+  plot = plot_hazards_pe2,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 14.4,              # inches (make this larger for more panels)
+  height   = 9.6,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
