@@ -299,17 +299,15 @@ ggsave(
 )
 
 
-# TODO: plot from-3 individually and from-1-and-2 individually
 # hazards individually
-plot_hazards_pe2 = ggplot(ndf_hr_both, aes(x = tend)) +
+# Hazards only for transition from 3
+plot_hazards_from_3_pe2 = ndf_hr_from_3 |> ggplot(aes(x = tend)) +
   
   # Stepwise hazard (unadjusted)
   geom_step(aes(y = haz, color = "Unadjusted"), size = 1) +
   
   # Stepwise hazard (palliative-extubation adjusted)
   geom_step(aes(y = haz_pe2, color = "Adjusted (PE2)"), size = 1) +
-
-  # TODO: add CIs
   
   # Facet by transition, one plot per transition
   facet_wrap(~ transition, scales = "free_y", labeller = labeller(transition = transition_labels)) +
@@ -339,12 +337,61 @@ plot_hazards_pe2 = ggplot(ndf_hr_both, aes(x = tend)) +
     plot.title = element_text(size = 14, face = "bold"),
     legend.position = "bottom"
   )
-plot_hazards_pe2
+plot_hazards_from_3_pe2
 ggsave(
-  filename = paste0(plot_dir, "hazards_pe2.png"), 
-  plot = plot_hazards_pe2,
+  filename = paste0(plot_dir, "hazards_from_3_pe2.png"), 
+  plot = plot_hazards_from_3_pe2,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 14.4,              # inches (make this larger for more panels)
+  width    = 10,              # inches (make this larger for more panels)
+  height   = 9.6,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+# Hazards only for transition from 1 and 2
+plot_hazards_from_1_and_2_pe2 = ndf_hr_from_1_and_2 |> ggplot(aes(x = tend)) +
+  
+  # Stepwise hazard (unadjusted)
+  geom_step(aes(y = haz, color = "Unadjusted"), size = 1) +
+  
+  # Stepwise hazard (palliative-extubation adjusted)
+  geom_step(aes(y = haz_pe2, color = "Adjusted (PE2)"), size = 1) +
+  
+  # Facet by transition, one plot per transition
+  facet_wrap(~ transition, scales = "free_y", labeller = labeller(transition = transition_labels)) +
+  
+  # Axes labels
+  labs(
+    x = "Time",
+    y = "Hazard",
+    title = "Transition-Specific Hazards",
+    color = "Model"
+  ) +
+  
+  # Colors for the two models
+  scale_color_manual(
+    values = c(
+      "Unadjusted" = "blue",
+      "Adjusted (PE2)" = "purple"
+    )
+  ) +
+  
+  # White background & light grey grid
+  theme_bw() +
+  theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
+plot_hazards_from_1_and_2_pe2
+ggsave(
+  filename = paste0(plot_dir, "hazards_from_1_and_2_pe2.png"), 
+  plot = plot_hazards_from_1_and_2_pe2,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10,              # inches (make this larger for more panels)
   height   = 9.6,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
