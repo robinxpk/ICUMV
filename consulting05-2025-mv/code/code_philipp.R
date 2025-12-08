@@ -6,7 +6,12 @@
  library(survival)
  library(lme4)
 
- patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+patient <- readRDS("consulting05-2025-mv/data/patient.Rds")
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
+
+#######################################################################
+### outdated code using old version of the dataset is commented out ###
+#######################################################################
 
 # sum(is.na(patient$mv_start_date))
 # patient |>
@@ -46,7 +51,7 @@
 
 # # to do:
 # # - ueberpruefen ob leute die nicht gestorben sind aber kein hospital discharge date haben censored sind
-# # - anzahl has_dies = false und NA bei death_date stimmt nicht ueberein
+# # - anzahl has_died = false und NA bei death_date stimmt nicht ueberein
 # # 2657 Patienten sind nicht gestorben aber haben kein hospital discharge date
 # # Solution:
 # # -> No hospital discharge AND not censored is all right, bc we care about icu discharge.
@@ -1091,6 +1096,9 @@
 #   labs(x = "Random effect (log-odds)", y = "Count of ICUs") +
 #   theme_minimal()
 
+##########################################
+### information about removed patients ###
+##########################################
 
 removed_patient <- readRDS("consulting05-2025-mv/data/removed_patient.Rds")
 
@@ -1099,19 +1107,21 @@ table(removed_patient$cause)
 sum(is.na(removed_patient$cause))
 
 nrow(patient)
-nrow(patient) + nrow(removed_patient) 
 # 21357, this is more than the 21100 we expected
+nrow(patient) + nrow(removed_patient) 
+
 
 all_ids <- c(removed_patient$study_id, patient$study_id)
 length(all_ids) #21357
-all_ids |> unique() |> length()
 # 21100 unique ids, so some duplicates
+all_ids |> unique() |> length()
+
 
 nrow(removed_patient) #5262
 removed_patient |> pull(study_id) |> unique() |> length() #5005
+# some patients included multiple times in removed_patients (they fulfill multiple exclusion criteria)
+nrow(patient) + 5005 
 
-nrow(patient) + 5005 # that works
-# some patients included multiple times in removed_patients
 # find them
 duplicate_ids <- table(as.character(removed_patient$study_id))
 duplicate_ids <- dup_ids[dup_ids > 1]  
@@ -1157,9 +1167,10 @@ removed_pat_clean <- remove_duplicate_id(
     removed_patient, cause_priority = cause_priority
 )
 
+# everything seems in order now
 nrow(removed_pat_clean)
 removed_pat_clean |> pull(study_id) |> unique() |> length()
-# everything seems in order now
+
 
 removed_pat_clean |> pull(cause) |> table()
 
@@ -1170,16 +1181,30 @@ removed_pat_clean |> filter(cause == "missing values") |> pull(comment) |> table
 removed_pat_clean |> filter(cause == "unrealistic") |> pull(comment) |> table()
 
 
-# check data for original dataset
+#########################
+### original datasets ###
+#########################
+
 patient_sas <- haven::read_sas("sasdata/patientinfo.sas7bdat", encoding = "latin1")
 
+# unique icu ids in original and final version of dataset
 patient_sas |> pull(icuid) |> unique() |> length()
 patient |> pull(icu_id) |> unique() |> length()
 
-patient_sas |> pull(year) |> unique()
-# icu
-icu_sas <- haven::read_sas("sasdata/icuinfo.sas7bdat", encoding = "latin1")
-icu_sas |> pull(icuid) |> unique() |> length()
-icu_sas |> pull(countryid) |> unique() |> length()
+# unique combined icu ids (consistent over years)
+patient_sas |> pull(combinedicuid) |> unique() |> length()
+patient |> pull(combined_icu_id) |> unique() |> length()
+# -> 10 ICUs are removed in the final dataset
 
+# icu dataset
+icu_sas <- haven::read_sas("sasdata/icuinfo.sas7bdat", encoding = "latin1")
+icu_sas |> pull(icuid) |> unique() |> length() # same as patient_sas
+# number of countries
+icu_sas |> pull(countryid) |> unique() |> length()
 patient |> pull(country_id) |> unique() |> length()
+# -> all countries stay in dataset
+
+
+str(patient_sas$mv_start_yn)
+
+table(patient_long$event_type)
