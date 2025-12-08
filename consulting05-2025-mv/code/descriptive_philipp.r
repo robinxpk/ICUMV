@@ -419,8 +419,14 @@ bar_mv_mean <- ggplot(patient, aes(x = mv_duration)) +
         title = "Number of patients who recieved MV for a certain number of days"
     ) + 
     theme_minimal(
-        base_size = 16
-    )
+        base_size = 14
+    ) + theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
 
 bar_mv_mean
 
@@ -428,8 +434,8 @@ ggsave(
   filename = paste0(plot_dir, "bar_mv_mean.png"), 
   plot = bar_mv_mean,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 15,              # inches (make this larger for more panels)
-  height   = 6,               # inches
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
@@ -648,7 +654,7 @@ create_map <- function(
             limits = fill_limits
           ) +
           theme_minimal(
-            base_size = 16
+            base_size = 14
           ) +
           labs(title = title, x = NULL, y = NULL, fill = legend_title) +
           theme(
@@ -756,13 +762,14 @@ create_map <- function(
         drop = FALSE
       ) +
       theme_minimal(
-        base_size = 16
+        base_size = 14
       ) +
       labs(title = title, x = NULL, y = NULL, fill = legend_title) +
       theme(
         axis.text = element_blank(),
         axis.ticks = element_blank(),
-        panel.grid = element_blank()
+        panel.grid = element_blank(), 
+        plot.title = element_text(size = 14, face = "bold")
       ) +
       guides(fill = guide_legend(na.value = "0"))
 
@@ -780,6 +787,24 @@ create_map(
     legend_title = "Patients"
 )
 
+map_smooth <- create_map(
+    data = country_counts, 
+    title = "Number of Patients per Country", 
+    legend_title = "Patients"
+)
+
+map_smooth
+
+ggsave(
+  filename = paste0(plot_dir, "map_smooth.png"), 
+  plot = map_smooth,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
 map_patients <- create_map(
     data = country_counts, 
     title = "Number of Patients per Country", 
@@ -794,8 +819,8 @@ ggsave(
   filename = paste0(plot_dir, "map_patients.png"), 
   plot = map_patients,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 11,              # inches (make this larger for more panels)
-  height   = 9,               # inches
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
@@ -1151,7 +1176,83 @@ create_map(
   legend_title = "BMI"
 )
 
+#### get country distribution in original data before exclusions
+patient_sas <- haven::read_sas("sasdata/patientinfo.sas7bdat", encoding = "latin1")
+icu_sas <- haven::read_sas("sasdata/icuinfo.sas7bdat", encoding = "latin1")
 
+patient_country <- patient_sas |>
+  left_join(icu_sas |> select(icuid, countryid), 
+            by = "icuid")
+
+patient_country$countryid <- as.character(patient_country$countryid)
+
+patient_country <- patient_country |> mutate(country_id = case_when(
+    countryid == "1" ~ "Australia", 
+    countryid == "2" ~ "New Zealand", 
+    countryid == "3" ~ "Canada", 
+    countryid == "4" ~ "USA", 
+    countryid == "5" ~ "UK", 
+    countryid == "6" ~ "Ireland", 
+    countryid == "7" ~ "Portugal", 
+    countryid == "8" ~ "Italy", 
+    countryid == "9" ~ "South Africa", 
+    countryid == "10" ~ "China", 
+    countryid == "11" ~ "Taiwan", 
+    countryid == "12" ~ "India", 
+    countryid == "13" ~ "Brazil", 
+    countryid == "14" ~ "Colombia", 
+    countryid == "15" ~ "Mexico", 
+    countryid == "16" ~ "Paraguay", 
+    countryid == "17" ~ "Peru", 
+    countryid == "18" ~ "Venezuela", 
+    countryid == "19" ~ "Austria", 
+    countryid == "20" ~ "Belgium", 
+    countryid == "21" ~ "Czech Republic", 
+    countryid == "22" ~ "Indonesia", 
+    countryid == "23" ~ "Malaysia", 
+    countryid == "24" ~ "Saudi Arabia", 
+    countryid == "25" ~ "Slovenia", 
+    countryid == "26" ~ "Spain", 
+    countryid == "27" ~ "Swedwn", 
+    countryid == "28" ~ "Thailand", 
+    countryid == "29" ~ "United Arab Emirates", 
+    countryid == "30" ~ "Uruguay", 
+    countryid == "31" ~ "Netherlands", 
+    countryid == "32" ~ "Norway", 
+    countryid == "33" ~ "Japan", 
+    countryid == "34" ~ "Switzerland", 
+    countryid == "35" ~ "Singapore", 
+    countryid == "36" ~ "Iran", 
+    countryid == "37" ~ "France", 
+    countryid == "38" ~ "Argentina", 
+    countryid == "39" ~ "Chile", 
+    countryid == "40" ~ "El Salvador", 
+    countryid == "41" ~ "Philippines", 
+    countryid == "42" ~ "Puerto Rico", 
+    countryid == "43" ~ "Turkey"
+))
+
+country_counts_orig <- patient_country |> 
+    group_by(country_id) |> 
+    summarise(measure = n())
+
+map_orig <- create_map(
+    data = country_counts_orig, 
+    title = "Number of Patients per Country in Original Dataset", 
+    legend_title = "Patients"
+)
+
+map_orig
+
+ggsave(
+  filename = paste0(plot_dir, "map_orig.png"), 
+  plot = map_orig,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 ####################
 ### Scatterplots ###
@@ -1363,146 +1464,100 @@ bar_events
 ### random effects ###
 ######################
 
-plot_dir = "consulting05-2025-mv/code/models/dumps/"
-baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
-model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+#plot_dir = "consulting05-2025-mv/code/models/dumps/"
+#baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
+#model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 
-mdl_base <- readRDS(baseline_filename)
-mdl_mgcv <- readRDS(model_mgcv_filename)
+#mdl_base <- readRDS(baseline_filename)
+#mdl_mgcv <- readRDS(model_mgcv_filename)
 
-print(mdl_mgcv)
+#print(mdl_mgcv)
 
 # Extract random effects using gratia
-re_country <- gratia::smooth_estimates(mdl_mgcv, select = "country_id", partial_match = TRUE)
-re_icu <- gratia::smooth_estimates(mdl_mgcv, select = "icu_id", partial_match = TRUE)
+#re_country <- gratia::smooth_estimates(mdl_mgcv, select = "country_id", partial_match = TRUE)
+#re_icu <- gratia::smooth_estimates(mdl_mgcv, select = "icu_id", partial_match = TRUE)
 
 # Get transition names from the model
-transitions <- levels(ped$transition)
+#transitions <- levels(ped$transition)
 
 # Prepare data for plot 1: Separate random effects per transition
-plot1_data <- bind_rows(
+#plot1_data <- bind_rows(
   # Country random effects
-  re_country %>%
-    mutate(effect_type = "country_id") %>%
-    select(transition, country_id, est = .estimate, effect_type),
-  
+#  re_country %>%
+#    mutate(effect_type = "country_id") %>%
+#    select(transition, country_id, est = .estimate, effect_type),
+#  
   # ICU random effects  
-  re_icu %>%
-    mutate(effect_type = "icu_id") %>%
-    select(transition, icu_id, est = .estimate, effect_type)
-) %>%
-  filter(transition %in% transitions)
-
+#  re_icu %>%
+#    mutate(effect_type = "icu_id") %>%
+#    select(transition, icu_id, est = .estimate, effect_type)
+#) %>%
+#  filter(transition %in% transitions)
+#
 # Convert to hazards (inverse logit)
-plot1_data$prob <- plogis(plot1_data$est)
+#plot1_data$prob <- plogis(plot1_data$est)
 
 # Plot 1: Separate boxplots for country and ICU random effects per transition
-p1 <- ggplot(plot1_data, aes(x = effect_type, y = prob, fill = effect_type)) +
-  geom_boxplot(alpha = 0.7) +
-  facet_wrap(~ transition, scales = "free_y") +
-  labs(title = "Random Effects by Transition",
-       x = "Random Effect Type",
-       y = "Hazards") +
-  theme_minimal() +
-  theme(legend.position = "none")
+#p1 <- ggplot(plot1_data, aes(x = effect_type, y = prob, fill = effect_type)) +
+#  geom_boxplot(alpha = 0.7) +
+#  facet_wrap(~ transition, scales = "free_y") +
+#  labs(title = "Random Effects by Transition",
+#       x = "Random Effect Type",
+#       y = "Hazards") +
+#  theme_minimal() +
+#  theme(legend.position = "none")
 
-print(p1)
+#print(p1)
 
 # Prepare data for plot 2: Combined random effects
 # We need to match country and ICU effects and sum them
 
 # Create mapping between ICU and country from original data
-icu_country_map <- ped %>%
-  select(icu_id, country_id) %>%
-  distinct()
+#icu_country_map <- ped %>%
+#  select(icu_id, country_id) %>%
+#  distinct()
 
 # Create combined effects data
-combined_effects <- data.frame()
+#combined_effects <- data.frame()
 
-for(trans in transitions) {
+#for(trans in transitions) {
   # Get country effects for this transition
-  country_eff <- re_country %>%
-    filter(transition == trans) %>%
-    select(country_id, country_est = .estimate)
-  
+#  country_eff <- re_country %>%
+#    filter(transition == trans) %>%
+#    select(country_id, country_est = .estimate)
+#  
   # Get ICU effects for this transition
-  icu_eff <- re_icu %>%
-    filter(transition == trans) %>%
-    select(icu_id, icu_est = .estimate)
-  
-  if(nrow(country_eff) > 0 & nrow(icu_eff) > 0) {
-    combined_trans <- icu_eff %>%
-      left_join(icu_country_map, by = "icu_id") %>%
-      left_join(country_eff, by = "country_id") %>%
-      mutate(combined_est = icu_est + country_est,
-             combined_prob = plogis(combined_est),
-             transition = trans)
-    
-    combined_effects <- bind_rows(combined_effects, combined_trans)
-  }
-}
+#  icu_eff <- re_icu %>%
+#    filter(transition == trans) %>%
+#    select(icu_id, icu_est = .estimate)
+#  
+#  if(nrow(country_eff) > 0 & nrow(icu_eff) > 0) {
+#    combined_trans <- icu_eff %>%
+#      left_join(icu_country_map, by = "icu_id") %>%
+#      left_join(country_eff, by = "country_id") %>%
+#      mutate(combined_est = icu_est + country_est,
+#             combined_prob = plogis(combined_est),
+#             transition = trans)
+#    
+#    combined_effects <- bind_rows(combined_effects, combined_trans)
+#  }
+#}
 
 # Remove any rows with NA values (where ICU-country mapping wasn't found)
-combined_effects <- combined_effects %>%
-  filter(!is.na(combined_est))
+#combined_effects <- combined_effects %>%
+#  filter(!is.na(combined_est))
 
 # Plot 2: Combined random effects per transition
-p2 <- ggplot(combined_effects, aes(x = transition, y = combined_prob, fill = transition)) +
-  geom_boxplot(alpha = 0.7) +
-  labs(title = "Combined Random Effects by Transition",
-       x = "Transition",
-       y = "Hazards") +
-  theme_minimal() +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        legend.position = "none")
+#p2 <- ggplot(combined_effects, aes(x = transition, y = combined_prob, fill = transition)) +
+#  geom_boxplot(alpha = 0.7) +
+#  labs(title = "Combined Random Effects by Transition",
+#       x = "Transition",
+#       y = "Hazards") +
+#  theme_minimal() +
+#  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+#        legend.position = "none")
 
-print(p2)
-
-
-############################
-########## test ############
-############################
-
- #First, let's check the structure of your ped data
-str(ped$completed_mv_duration)
-summary(ped$completed_mv_duration)
-
-# Check if there are any issues with the variable
-table(ped$completed_mv_duration, useNA = "always")
-
-# Let's try a different approach - create the reference data step by step
-# First, create a minimal dataset with just the varying variables
-ref_data_minimal <- pammtools::make_newdata(
-  ped,
-  icu_id = unique(ped$icu_id),
-  transition = unique(transition),
-  tend = unique(tend)  # Use all time points instead of just median
-)
-
-# Now add the reference values for other variables manually
-ref_data <- ref_data_minimal %>%
-  dplyr::mutate(
-    completed_mv_duration = 0,
-    n_days_oral_nutrition_d1_4 = as.factor(1),
-    n_days_low_protein_intake_d1_4 = as.factor(1),
-    n_days_low_calorie_intake_d1_4 = as.factor(1),
-    n_days_propofol_d1_4 = as.factor(1),
-    apache_score = mean(ped$apache_score, na.rm = TRUE),  # Use mean instead of 0
-    age = mean(ped$age, na.rm = TRUE),
-    bmi = mean(ped$bmi, na.rm = TRUE),
-    year = as.factor("2011"),
-    primary_diagnosis = ref_primary_diagnosis,
-    admission_type = levels(ped$admission_type)[1],
-    sex = levels(ped$sex)[1],
-    country_id = levels(ped$country_id)[1]  # Add country_id with reference value
-  ) %>%
-  # Recreate the transition indicator variables
-  dplyr::mutate(
-    trans_1_4 = as.numeric(transition == "1->4"),
-    trans_1_5 = as.numeric(transition == "1->5"),
-    trans_2_1 = as.numeric(transition == "2->1"),
-    trans_2_5 = as.numeric(transition == "2->5")
-  )
+#print(p2)
 
 
 ############################
@@ -1521,7 +1576,7 @@ states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")
   # get patient
   p <- patient_data |> filter(study_id == id)
   
-  # Create timeline of potential transitions
+  # create timeline of potential transitions
   transitions <- data.frame(
     time = c(0,
              p$mv_discontinued_time,
@@ -1589,7 +1644,7 @@ states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")
     p <- ggplot(step_data, aes(x = time, y = state, color = mv_phase)) +
       geom_step(aes(group = 1), direction = "hv", size = 1) +
       scale_color_manual(
-        name = "completed_mv_duration",
+        name = "Completed MV Duration",
         values = setNames(c("red", "blue"), c("0", as.character(completed_mv_duration)))
       )
   } else {
@@ -1602,12 +1657,21 @@ states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")
     scale_y_discrete(drop = FALSE) +
     scale_x_continuous(limits = c(0, 60), breaks = seq(0, 60, 5)) +
     labs(
-      title = paste("State Timeline for Patient", id),
-      x = "Days",
-      y = "State"
+      x = "Days after ICU Admission",
+      y = "State", 
+      title = "Example Completed MV Duration"
     ) +
-    theme_minimal(base_size = 16) +
-    theme(legend.position = if (color_mv) "bottom" else "none")
+    # White background & light grey grid
+    theme_bw(
+      base_size = 14
+    ) +
+    theme(
+      panel.grid.major = element_line(color = "grey85"),
+      panel.grid.minor = element_line(color = "grey95"),
+      strip.background = element_rect(fill = "white"),
+      plot.title = element_text(size = 14, face = "bold"),
+      legend.position = if (color_mv) "bottom" else "none"
+    )
 }
 
 plot_patient_journey(patient, id = "2007_10001")
@@ -1620,8 +1684,8 @@ ggsave(
   filename = paste0(plot_dir, "journey_color.png"), 
   plot = journey_color,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 15,              # inches (make this larger for more panels)
-  height   = 6,               # inches
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
@@ -1680,7 +1744,7 @@ error_bar_plot <- function(model, confounders) {
       x = "Estimate (log-odds)",
       y = "Confounder"
     ) +
-    theme_minimal(base_size = 16)
+    theme_minimal(base_size = 12)
 }
 
 fe_plot <- error_bar_plot(mdl, confounders)
@@ -1690,8 +1754,8 @@ ggsave(
   filename = paste0(plot_dir, "fe_plot.png"), 
   plot = fe_plot,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 9,              # inches (make this larger for more panels)
-  height   = 6,               # inches
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
@@ -1770,12 +1834,12 @@ ndf_different_completed_mv_duration = ped |> pammtools::make_newdata(
 
 ### PLOTTING
 transition_labels <- c(
-  "1->4" = "Hospital → Discharge",
-  "1->5" = "Hospital → Death",
-  "2->1" = "MV:no → Hospital",
-  "2->5" = "MV:no → Death",
-  "3->2" = "MV:yes → MV:no",
-  "3->5" = "MV:yes → Death"
+  "3->2" = "ICU: MV → ICU: No MV",
+  "2->1" = "ICU: No MV → Hospital",
+  "1->4" = "Hospital → Hospital Discharge",
+  "3->5" = "ICU: MV → Death", 
+  "2->5" = "ICU: No MV → Death",
+  "1->5" = "Hospital → Death"
 )
 
 
@@ -1792,14 +1856,17 @@ plot_df_from_mv_yes_prob = get_plot_df(
   alpha = 0.05
 )
 
-ggplot(plot_df_from_mv_yes_prob, aes(x = tend, y = trans_prob)) +
+trans_prob_mv_yes <- ggplot(plot_df_from_mv_yes_prob, aes(x = tend, y = trans_prob)) +
+
+  # Shaded confidence interval
+  geom_ribbon(aes(ymin = trans_lower, ymax = trans_upper), fill = "blue", alpha = 0.1) +
   
   # Stepwise hazard
   geom_step(color = "blue", size = 1) +
 
   # Confidence interval (optional; will work once columns exist)
-  geom_step(aes(y = trans_lower), linetype = "dotted", color = "black") +
-  geom_step(aes(y = trans_upper), linetype = "dotted", color = "black") +
+  #geom_step(aes(y = trans_lower), linetype = "dotted", color = "black") +
+  #geom_step(aes(y = trans_upper), linetype = "dotted", color = "black") +
   
   # Facet by transition, one plot per transition
   facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
@@ -1808,11 +1875,13 @@ ggplot(plot_df_from_mv_yes_prob, aes(x = tend, y = trans_prob)) +
   labs(
     x = "Time",
     y = "Transition Probability",
-    title = "Transition Probabilities from MV:yes"
+    title = "Transition Probabilities from ICU: MV"
   ) +
   
   # White background & light grey grid
-  theme_bw() +
+  theme_bw(
+    base_size = 14
+  ) +
   theme(
     panel.grid.major = element_line(color = "grey85"),
     panel.grid.minor = element_line(color = "grey95"),
@@ -1821,6 +1890,17 @@ ggplot(plot_df_from_mv_yes_prob, aes(x = tend, y = trans_prob)) +
     legend.position = "bottom"
   )
 
+trans_prob_mv_yes
+
+ggsave(
+  filename = paste0(plot_dir, "trans_prob_mv_yes.png"), 
+  plot = trans_prob_mv_yes,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 # trans probs given different values of completed_mv_duration
 plot_df_different_completed_mv_duration_prob = get_plot_df(
@@ -1834,9 +1914,22 @@ plot_df_different_completed_mv_duration_prob = get_plot_df(
   alpha = 0.05
 ) |> dplyr::mutate(completed_mv_duration = as.factor(completed_mv_duration))
 
+# Convert transition to factor with specific order
+plot_df_different_completed_mv_duration_prob <- plot_df_different_completed_mv_duration_prob |> 
+  dplyr::mutate(
+    transition = factor(
+      transition, 
+      levels = names(transition_labels)  # This sets the order
+    )
+  )
 
+trans_prob_line <- ggplot(plot_df_different_completed_mv_duration_prob, aes(x = tend)) +
 
-ggplot(plot_df_different_completed_mv_duration_prob, aes(x = tend)) +
+  # Shaded confidence interval per group
+  geom_ribbon(
+    aes(ymin = trans_lower, ymax = trans_upper, fill = completed_mv_duration, group = completed_mv_duration),
+    alpha = 0.1
+  ) +
   
   # Hazards for each realisation of completed_mv_duration
   geom_step(
@@ -1845,14 +1938,14 @@ ggplot(plot_df_different_completed_mv_duration_prob, aes(x = tend)) +
   ) +
   
   # CI (uses same color, dotted line)
-  geom_step(
-    aes(y = trans_lower, color = completed_mv_duration, group = completed_mv_duration),
-    linetype = "dotted"
-  ) +
-  geom_step(
-    aes(y = trans_upper, color = completed_mv_duration, group = completed_mv_duration),
-    linetype = "dotted"
-  ) +
+  #geom_step(
+  #  aes(y = trans_lower, color = completed_mv_duration, group = completed_mv_duration),
+  #  linetype = "dotted"
+  #) +
+  #geom_step(
+  #  aes(y = trans_upper, color = completed_mv_duration, group = completed_mv_duration),
+  #  linetype = "dotted"
+  #) +
   
   # Facet by transition
   facet_wrap(
@@ -1865,18 +1958,633 @@ ggplot(plot_df_different_completed_mv_duration_prob, aes(x = tend)) +
     x = "Time",
     y = "Transition Probability",
     title = "Transition Probabilities for Fixed Values of completed_mv_duration",
-    color = "completed_mv_duration"
+    color = "completed_mv_duration", 
   ) +
 
   scale_color_manual(values = c(
     "5" = "blue",
     "30" = "red"
-  )) +
+  ), name = "Completed MV Duration") +
   
-  theme_bw() +
+  scale_fill_manual(values = c(
+    "5" = "blue",
+    "30" = "red"
+  ), name = "Completed MV Duration") +
+
+  theme_bw(
+    base_size = 14
+  ) +
   theme(
     panel.grid.major = element_line(color = "grey85"),
     panel.grid.minor = element_line(color = "grey95"),
     strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold"),
     legend.position = "bottom"
   )
+
+trans_prob_line
+
+ggsave(
+  filename = paste0(plot_dir, "trans_prob_line.png"), 
+  plot = trans_prob_line,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+###########################################
+### patient journey sesitivity analysis ###
+###########################################
+
+#TODO: change path labels from adjusted/unadjusted to ???
+
+plot_sens_ana_changes <- function(data, id) {
+  
+  # ordered states
+  states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")  
+  
+  # get data
+  p <- data |> filter(study_id == id)
+  
+  # error messages
+  if (nrow(p) == 0) stop("study_id not found")
+  if (is.na(p$mv_discontinued_time) || is.na(p$death_time)) {
+    stop("This patient must have both mv_discontinued_time and death_time defined.")
+  }
+  if (! (p$death_time - p$mv_discontinued_time <= 2)) {
+    stop("Condition not satisfied: patient must die within 2 days after leaving ICU: MV.")
+  }
+  
+  # create timeline of potential transitions
+  transitions_original <- data.frame(
+    time = c(0,
+             p$mv_discontinued_time,
+             p$icu_discharge_time,
+             p$hospital_discharge_time,
+             p$death_time),
+    state = c("ICU: MV",
+              "ICU: No MV",
+              "Hospital",
+              "Hospital Discharge",
+              "Death")
+  ) |> filter(!is.na(time)) |> arrange(time)
+  
+  # create alternate transition
+  transitions_alt <- data.frame(
+    time = c(0, p$death_time),
+    state = c("ICU: MV", "Death")
+  )
+  
+  # build step data
+  build_step_data <- function(transitions) {
+    step_rows <- list()
+    for (i in 1:(nrow(transitions) - 1)) {
+      t1 <- transitions$time[i]
+      t2 <- transitions$time[i + 1]
+      s1 <- transitions$state[i]
+      s2 <- transitions$state[i + 1]
+      
+      step_rows[[length(step_rows) + 1]] <- data.frame(time = t1, state = s1, type = "horizontal")
+      step_rows[[length(step_rows) + 1]] <- data.frame(time = t2, state = s1, type = "horizontal")
+      
+      if (s1 != s2) {
+        step_rows[[length(step_rows) + 1]] <- data.frame(time = t2, state = s2, type = "vertical")
+      }
+    }
+    do.call(rbind, step_rows)
+  }
+  
+  step_original <- build_step_data(transitions_original)
+  step_alt <- build_step_data(transitions_alt)
+  
+  # name the two paths
+  step_original$path <- "Unadjusted"
+  step_alt$path <- "Adjusted"
+  
+  # combine
+  step_combined <- rbind(step_original, step_alt)
+  step_combined$state <- factor(step_combined$state, levels = states)
+
+  # get overlapping horizontal segments 
+  overlap_horizontal <- inner_join(
+    step_original |> filter(type == "horizontal") |> select(time, state, type),
+    step_alt |> filter(type == "horizontal") |> select(time, state, type),
+    by = c("time", "state", "type")
+  )
+  
+  # remove overlapping horizontal from original path but keep all vertical
+  step_cleaned <- anti_join(step_combined, 
+                            overlap_horizontal |> mutate(path = "Unadjusted"),
+                            by = c("time", "state", "type", "path"))
+  
+  # plot
+  ggplot(step_cleaned, aes(x = time, y = state, group = path, linetype = path, size = path)) +
+    geom_step() +
+    scale_linetype_manual(values = c("Unadjusted" = "dotted", "Adjusted" = "solid")) +
+    scale_size_manual(values = c("Unadjusted" = 0.9, "Adjusted" = 1.1), name = "Path") + 
+    scale_x_continuous(limits = c(0, ceiling(p$death_time / 5) * 5), breaks = seq(0, ceiling(p$death_time / 5) * 5, 5)) +
+    scale_y_discrete(drop = FALSE) +
+    labs(
+      x = "Days after ICU Admission",
+      y = "State",
+      title = "Example",
+      linetype = "Path"
+    ) +
+    theme_bw(
+    base_size = 14
+    ) +
+    theme(
+      panel.grid.major = element_line(color = "grey85"),
+      panel.grid.minor = element_line(color = "grey95"),
+      strip.background = element_rect(fill = "white"),
+      plot.title = element_text(size = 14, face = "bold"),
+      legend.position = "bottom"
+    )
+}
+
+plot_sens_ana_changes(patient, "2007_11703")
+
+journey_sens <- plot_sens_ana_changes(patient, "2007_10014")
+
+ggsave(
+  filename = paste0(plot_dir, "journey_sens.png"), 
+  plot = journey_sens,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+
+#########################
+### plot smooth terms ###
+#########################
+
+model_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+mdl <- readRDS(model_filename)
+
+summary(mdl)
+
+
+####################
+# plot only one term
+
+plot_single_term <- function(model,
+                             term_label,
+                             n_points = 100,
+                             fix_other_at = NULL,
+                             n_contour = 10,
+                             plot_type = c("contour", "heatmap", "perspective"),
+                             rug = TRUE,
+                             se = TRUE,
+                             se_mult = 1.96) {
+  
+  plot_type <- match.arg(plot_type)
+  
+  # Get model data
+  model_data <- model$model
+  
+  # Find the smooth term
+  smooth_labels <- sapply(model$smooth, function(x) x$label)
+  smooth_idx <- which(smooth_labels == term_label)
+  
+  if (length(smooth_idx) == 0) {
+    stop(paste("Term not found:", term_label, "\nAvailable terms:", 
+               paste(smooth_labels, collapse = ", ")))
+  }
+  
+  smooth_obj <- model$smooth[[smooth_idx]]
+  vars_in_term <- smooth_obj$term
+  
+  # Extract transition info from label
+  trans_info <- gsub(".*:trans_", "", term_label)
+  trans_info <- gsub(".*:transition", "", trans_info)
+  
+  # Determine if 1D or 2D
+  is_2d <- length(vars_in_term) == 2
+  
+  if (!is_2d) {
+    # 1D plot
+    variable <- vars_in_term[1]
+    var_range <- range(model_data[[variable]], na.rm = TRUE)
+    pred_vals <- seq(var_range[1], var_range[2], length.out = n_points)
+    
+    newdata <- data.frame(x = pred_vals)
+    names(newdata) <- variable
+    
+    # Add other required variables
+    if ("transition" %in% names(model_data)) {
+      trans_levels <- levels(model_data$transition)
+      trans_label_full <- trans_levels[grep(gsub("_", "->", trans_info), trans_levels)]
+      if (length(trans_label_full) == 0) {
+        trans_label_full <- trans_levels[1]
+      }
+      newdata$transition <- factor(trans_label_full, levels = trans_levels)
+    }
+    
+    # Add binary transition indicators
+    trans_cols <- grep("^trans_", names(model_data), value = TRUE)
+    for (tc in trans_cols) {
+      newdata[[tc]] <- 0
+    }
+    if (paste0("trans_", trans_info) %in% trans_cols) {
+      newdata[[paste0("trans_", trans_info)]] <- 1
+    }
+    
+    # Add other variables at reference values
+    other_vars <- setdiff(names(model_data), c(names(newdata), "ped_status"))
+    for (var in other_vars) {
+      if (is.numeric(model_data[[var]])) {
+        newdata[[var]] <- median(model_data[[var]], na.rm = TRUE)
+      } else if (is.factor(model_data[[var]])) {
+        newdata[[var]] <- levels(model_data[[var]])[1]
+      }
+    }
+    
+    # Predict
+    pred <- predict(model, newdata = newdata, type = "terms", se.fit = TRUE)
+    
+    # Extract the relevant term
+    term_col <- grep(gsub(":", ".", term_label, fixed = TRUE), colnames(pred$fit))
+    if (length(term_col) == 0) {
+      term_col <- which.max(apply(pred$fit, 2, function(x) var(x, na.rm = TRUE)))
+    }
+    
+    plot_data <- data.frame(
+      x = pred_vals,
+      fit = pred$fit[, term_col],
+      se = pred$se.fit[, term_col]
+    )
+    
+    plot_data$lower <- plot_data$fit - se_mult * plot_data$se
+    plot_data$upper <- plot_data$fit + se_mult * plot_data$se
+    
+    # Create 1D plot
+    p <- ggplot(plot_data, aes(x = x, y = fit)) +
+      geom_line(linewidth = 1.2, color = "#2E86AB") +
+      labs(
+        x = variable,
+        y = "Effect on log-odds",
+        title = term_label,
+        subtitle = paste("Transition:", gsub("_", " -> ", trans_info))
+      ) +
+      theme_bw(base_size = 12) +
+      theme(panel.grid.minor = element_blank())
+    
+    if (se) {
+      p <- p + geom_ribbon(aes(ymin = lower, ymax = upper), 
+                          alpha = 0.2, fill = "#2E86AB")
+    }
+    
+    if (rug) {
+      p <- p + geom_rug(alpha = 0.3, sides = "b")
+    }
+    
+    return(p)
+    
+  } else {
+    # 2D plot
+    var1 <- vars_in_term[1]
+    var2 <- vars_in_term[2]
+    
+    var1_range <- range(model_data[[var1]], na.rm = TRUE)
+    var2_range <- range(model_data[[var2]], na.rm = TRUE)
+    
+    pred_vals1 <- seq(var1_range[1], var1_range[2], length.out = n_points)
+    pred_vals2 <- seq(var2_range[1], var2_range[2], length.out = n_points)
+    
+    newdata <- expand.grid(
+      var1 = pred_vals1,
+      var2 = pred_vals2
+    )
+    names(newdata) <- c(var1, var2)
+    
+    # Add other required variables
+    if ("transition" %in% names(model_data)) {
+      trans_levels <- levels(model_data$transition)
+      trans_label_full <- trans_levels[grep(gsub("_", "->", trans_info), trans_levels)]
+      if (length(trans_label_full) == 0) {
+        trans_label_full <- trans_levels[1]
+      }
+      newdata$transition <- factor(trans_label_full, levels = trans_levels)
+    }
+    
+    # Add binary transition indicators
+    trans_cols <- grep("^trans_", names(model_data), value = TRUE)
+    for (tc in trans_cols) {
+      newdata[[tc]] <- 0
+    }
+    if (paste0("trans_", trans_info) %in% trans_cols) {
+      newdata[[paste0("trans_", trans_info)]] <- 1
+    }
+    
+    # Add other variables at reference values
+    other_vars <- setdiff(names(model_data), c(names(newdata), "ped_status"))
+    for (var in other_vars) {
+      if (is.numeric(model_data[[var]])) {
+        newdata[[var]] <- median(model_data[[var]], na.rm = TRUE)
+      } else if (is.factor(model_data[[var]])) {
+        newdata[[var]] <- levels(model_data[[var]])[1]
+      }
+    }
+    
+    # Predict
+    pred <- predict(model, newdata = newdata, type = "terms", se.fit = FALSE)
+    
+    # Extract the relevant term
+    term_col <- grep(gsub(":", ".", term_label, fixed = TRUE), colnames(pred))
+    if (length(term_col) == 0) {
+      term_col <- which.max(apply(pred, 2, function(x) var(x, na.rm = TRUE)))
+    }
+    
+    plot_data <- newdata
+    plot_data$fit <- pred[, term_col]
+    
+    # Create 2D plot
+    if (plot_type == "contour") {
+      p <- ggplot(plot_data, aes(x = .data[[var1]], y = .data[[var2]], z = fit)) +
+        geom_contour_filled(bins = n_contour) +
+        geom_contour(color = "white", alpha = 0.3, bins = n_contour) +
+        scale_fill_viridis_d(option = "viridis", name = "Effect") +
+        labs(
+          x = var1,
+          y = var2,
+          title = term_label,
+          subtitle = paste("Transition:", gsub("_", " -> ", trans_info))
+        ) +
+        theme_bw(base_size = 12) +
+        theme(panel.grid.minor = element_blank())
+      
+    } else if (plot_type == "heatmap") {
+      p <- ggplot(plot_data, aes(x = .data[[var1]], y = .data[[var2]], fill = fit)) +
+        geom_tile() +
+        scale_fill_viridis_c(option = "viridis", name = "Effect") +
+        labs(
+          x = var1,
+          y = var2,
+          title = term_label,
+          subtitle = paste("Transition:", gsub("_", " -> ", trans_info))
+        ) +
+        theme_bw(base_size = 12) +
+        theme(panel.grid.minor = element_blank())
+      
+    } else {
+      # perspective plot requires different approach
+      stop("Perspective plots require base R graphics. Use plot_type='contour' or 'heatmap' for ggplot.")
+    }
+    
+    return(p)
+  }
+}
+
+
+test_single <- plot_single_term(mdl, "ti(completed_mv_duration):trans_2_5")
+
+ggsave(
+  filename = paste0(plot_dir, "test_single.png"), 
+  plot = test_single,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+############
+# plot all together
+
+plot_msm_smooth <- function(model, 
+                           variable, 
+                           type = c("smooth", "ti"),
+                           n_points = 100,
+                           fix_other_at = NULL,
+                           rug = TRUE,
+                           se = TRUE,
+                           se_mult = 1.96) {
+  
+  type <- match.arg(type)
+  
+  # Define state mapping
+  state_mapping <- c(
+    "1" = "Hospital",
+    "2" = "ICU: No MV", 
+    "3" = "ICU: MV",
+    "4" = "Hospital Discharge",
+    "5" = "Death"
+  )
+  
+  # Get model data
+  model_data <- model$model
+  
+  # Identify relevant smooth terms
+  smooth_labels <- sapply(model$smooth, function(x) x$label)
+  
+  if (type == "smooth") {
+    # Find s(variable):transition terms
+    pattern <- paste0("^s\\(", variable, "\\):transition")
+  } else {
+    # Find ti(...) terms containing the variable
+    pattern <- paste0("^ti\\(.*", variable, ".*\\):")
+  }
+  
+  relevant_terms <- grep(pattern, smooth_labels, value = TRUE)
+  
+  if (length(relevant_terms) == 0) {
+    stop(paste("No", type, "terms found for variable:", variable))
+  }
+  
+  # Extract transition names from term labels
+  transitions <- gsub(".*:transition", "", relevant_terms)
+  transitions <- gsub(".*:trans_", "", transitions)
+  
+  # Convert transition labels to descriptive names
+  convert_transition_label <- function(trans) {
+    # Handle both "1->5" and "1_5" formats
+    if (grepl("->", trans)) {
+      parts <- strsplit(trans, "->")[[1]]
+    } else if (grepl("_", trans)) {
+      parts <- strsplit(trans, "_")[[1]]
+    } else {
+      return(trans) # return as-is if format not recognized
+    }
+    
+    if (length(parts) == 2) {
+      from_state <- state_mapping[parts[1]]
+      to_state <- state_mapping[parts[2]]
+      if (!is.na(from_state) && !is.na(to_state)) {
+        return(paste(from_state, "->", to_state))
+      }
+    }
+    return(trans) # return original if conversion fails
+  }
+  
+  descriptive_transitions <- sapply(transitions, convert_transition_label)
+  
+  # Use plot_single_term for each term and extract the data
+  pred_list <- list()
+  
+  for (i in seq_along(relevant_terms)) {
+    term <- relevant_terms[i]
+    trans <- descriptive_transitions[i]
+    
+    # Call plot_single_term to get predictions
+    single_plot <- plot_single_term(
+      model = model,
+      term_label = term,
+      n_points = n_points,
+      fix_other_at = fix_other_at,
+      rug = FALSE,
+      se = se,
+      se_mult = se_mult
+    )
+    
+    # Extract the data from the plot
+    plot_data_single <- single_plot$data
+    plot_data_single$transition <- trans
+    
+    pred_list[[i]] <- plot_data_single
+  }
+  
+  # Combine predictions
+  plot_data <- bind_rows(pred_list)
+  
+  # Define desired order for facets
+  desired_order <- c(
+  "ICU: MV -> ICU: No MV",
+  "ICU: No MV -> Hospital", 
+  "Hospital -> Hospital Discharge",
+  "ICU: MV -> Death",
+  "ICU: No MV -> Death",
+  "Hospital -> Death"
+)
+  
+  # Only include transitions that actually exist in our data
+  existing_transitions <- unique(plot_data$transition)
+  desired_order <- desired_order[desired_order %in% existing_transitions]
+  
+  # Set factor levels to control facet order
+  plot_data$transition <- factor(plot_data$transition, levels = desired_order)
+  
+  # Create plot
+  p <- ggplot(plot_data, aes(x = x, y = fit)) +
+    geom_line(linewidth = 1, color = "blue") +
+    facet_wrap(~ transition, scales = "free_y", ncol = length(unique(descriptive_transitions))/2) +
+    labs(
+      x = variable,
+      y = "Effect on log-odds" ,
+      title = paste(ifelse(type == "smooth", "Smooth", "Tensor Interaction"), 
+                    "Effects of", variable, "by Transition")
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
+  
+  # Add confidence bands
+  if (se) {
+    p <- p + geom_ribbon(aes(ymin = lower, ymax = upper), 
+                        alpha = 0.2, fill = "blue")
+  }
+  
+  # Add rug plot
+  if (rug) {
+    rug_data <- model_data %>%
+      select(all_of(variable), transition) %>%
+      mutate(
+        transition = as.character(transition),
+        # Convert both "->" and any other formats to descriptive names
+        transition = sapply(transition, function(x) {
+          if (grepl("->", x)) {
+            convert_transition_label(x)
+          } else {
+            # Handle cases where transition might already be in different format
+            convert_transition_label(gsub("(\\d)(\\d)", "\\1_\\2", x))
+          }
+        })
+      ) %>%
+      filter(transition %in% unique(plot_data$transition)) %>%
+      # Apply the same factor ordering to rug data
+      mutate(transition = factor(transition, levels = desired_order))
+    
+    p <- p + geom_rug(data = rug_data, 
+                     aes(x = .data[[variable]]), 
+                     alpha = 0.3, sides = "b", inherit.aes = FALSE)
+  }
+  
+  return(p)
+}
+
+
+plot_msm_smooth(mdl, variable = "age", type = "smooth")
+plot_msm_smooth(mdl, variable = "completed_mv_duration", type = "ti")
+plot_msm_smooth(mdl, variable = "tend", type = "ti")
+
+smooth_mv_duration <- plot_msm_smooth(mdl, variable = "completed_mv_duration", type = "ti")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_mv_duration.png"), 
+  plot = smooth_mv_duration,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_age <- plot_msm_smooth(mdl, variable = "age", type = "smooth")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_age.png"), 
+  plot = smooth_age,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_apache <- plot_msm_smooth(mdl, variable = "apache_score", type = "smooth")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_apache.png"), 
+  plot = smooth_apache,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_bmi <- plot_msm_smooth(mdl, variable = "bmi", type = "smooth")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_bmi.png"), 
+  plot = smooth_bmi,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_tend <- plot_msm_smooth(mdl, variable = "tend", type = "ti")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_tend.png"), 
+  plot = smooth_tend,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
