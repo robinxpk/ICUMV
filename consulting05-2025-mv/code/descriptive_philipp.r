@@ -2131,8 +2131,9 @@ mdl <- readRDS(model_filename)
 summary(mdl)
 
 
-####################
-# plot only one term
+######################
+# plot only one term #
+######################
 
 plot_single_term <- function(model,
                              term_label,
@@ -2356,11 +2357,13 @@ ggsave(
 )
 
 
-############
-# plot all together
+#####################
+# plot all together #
+#####################
 
 plot_msm_smooth <- function(model, 
-                           variable, 
+                           variable,
+                           label,  
                            type = c("smooth", "ti"),
                            n_points = 100,
                            fix_other_at = NULL,
@@ -2476,10 +2479,10 @@ plot_msm_smooth <- function(model,
     geom_line(linewidth = 1, color = "blue") +
     facet_wrap(~ transition, scales = "free_y", ncol = length(unique(descriptive_transitions))/2) +
     labs(
-      x = variable,
+      x = label,
       y = "Effect on log-odds" ,
       title = paste(ifelse(type == "smooth", "Smooth", "Tensor Interaction"), 
-                    "Effects of", variable, "by Transition")
+                    "Effects of", label, "by Transition")
     ) +
     theme_bw(base_size = 12) +
     theme(
@@ -2529,7 +2532,7 @@ plot_msm_smooth(mdl, variable = "age", type = "smooth")
 plot_msm_smooth(mdl, variable = "completed_mv_duration", type = "ti")
 plot_msm_smooth(mdl, variable = "tend", type = "ti")
 
-smooth_mv_duration <- plot_msm_smooth(mdl, variable = "completed_mv_duration", type = "ti")
+smooth_mv_duration <- plot_msm_smooth(mdl, variable = "completed_mv_duration", label = "Completed MV Duration", type = "ti")
 
 ggsave(
   filename = paste0(plot_dir, "smooth_mv_duration.png"), 
@@ -2541,7 +2544,7 @@ ggsave(
   dpi      = 400              # 300–600 is typical for print
 )
 
-smooth_age <- plot_msm_smooth(mdl, variable = "age", type = "smooth")
+smooth_age <- plot_msm_smooth(mdl, variable = "age", label = "Age", type = "smooth")
 
 ggsave(
   filename = paste0(plot_dir, "smooth_age.png"), 
@@ -2553,7 +2556,7 @@ ggsave(
   dpi      = 400              # 300–600 is typical for print
 )
 
-smooth_apache <- plot_msm_smooth(mdl, variable = "apache_score", type = "smooth")
+smooth_apache <- plot_msm_smooth(mdl, variable = "apache_score", label = "Apache II Score", type = "smooth")
 
 ggsave(
   filename = paste0(plot_dir, "smooth_apache.png"), 
@@ -2565,7 +2568,7 @@ ggsave(
   dpi      = 400              # 300–600 is typical for print
 )
 
-smooth_bmi <- plot_msm_smooth(mdl, variable = "bmi", type = "smooth")
+smooth_bmi <- plot_msm_smooth(mdl, variable = "bmi", label = "BMI", type = "smooth")
 
 ggsave(
   filename = paste0(plot_dir, "smooth_bmi.png"), 
@@ -2577,7 +2580,7 @@ ggsave(
   dpi      = 400              # 300–600 is typical for print
 )
 
-smooth_tend <- plot_msm_smooth(mdl, variable = "tend", type = "ti")
+smooth_tend <- plot_msm_smooth(mdl, variable = "tend", label = "Time", type = "ti")
 
 ggsave(
   filename = paste0(plot_dir, "smooth_tend.png"), 
