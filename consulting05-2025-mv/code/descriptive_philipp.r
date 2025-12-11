@@ -2421,7 +2421,7 @@ plot_msm_smooth <- function(model,
       from_state <- state_mapping[parts[1]]
       to_state <- state_mapping[parts[2]]
       if (!is.na(from_state) && !is.na(to_state)) {
-        return(paste(from_state, "->", to_state))
+        return(paste(from_state, "→", to_state))
       }
     }
     return(trans) # return original if conversion fails
@@ -2459,12 +2459,12 @@ plot_msm_smooth <- function(model,
   
   # Define desired order for facets
   desired_order <- c(
-  "ICU: MV -> ICU: No MV",
-  "ICU: No MV -> Hospital", 
-  "Hospital -> Hospital Discharge",
-  "ICU: MV -> Death",
-  "ICU: No MV -> Death",
-  "Hospital -> Death"
+  "ICU: MV → ICU: No MV",
+  "ICU: No MV → Hospital", 
+  "Hospital → Hospital Discharge",
+  "ICU: MV → Death",
+  "ICU: No MV → Death",
+  "Hospital → Death"
 )
   
   # Only include transitions that actually exist in our data
@@ -2507,7 +2507,7 @@ plot_msm_smooth <- function(model,
         transition = as.character(transition),
         # Convert both "->" and any other formats to descriptive names
         transition = sapply(transition, function(x) {
-          if (grepl("->", x)) {
+          if (grepl("→", x)) {
             convert_transition_label(x)
           } else {
             # Handle cases where transition might already be in different format
