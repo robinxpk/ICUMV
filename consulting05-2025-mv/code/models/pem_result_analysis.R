@@ -211,8 +211,10 @@ plot_separate_df |>
   ggplot(aes(x = tend)) + 
   geom_ribbon(aes(ymax = hazard_upper, ymin = hazard_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
   geom_line(aes(y = hazard)) + 
-  geom_smooth(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(y = emp_haz)) + 
+  geom_line(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz)) + 
   facet_wrap(~transition, scales = "free")
+
+
 
 
 # b) model-estimates hazards given a value of completed_mv_duration
