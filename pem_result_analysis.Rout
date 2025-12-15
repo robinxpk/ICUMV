@@ -20,9 +20,9 @@ Type 'q()' to quit R.
 [Previously saved workspace restored]
 
 > # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_result_analysis.R &
-> # PID: 3382877
+> # PID: 557922
 > lubridate::now()
-[1] "2025-11-17 17:57:34 CET"
+[1] "2025-11-25 13:02:37 CET"
 >       #  transition     transition_label      events
 >       #  1->4           hospital->discharge     7945
 >       #  1->5           hospital->death          924
@@ -30,29 +30,18 @@ Type 'q()' to quit R.
 >       #  2->5              mv:no->death          636
 >       #  3->2             mv:yes->mv:no        11340
 >       #  3->5             mv:yes->death         2384
-> library(mboost)
-Loading required package: parallel
-Loading required package: stabs
 > library(survival)
 > library(ggplot2)
-
-Attaching package: ‘ggplot2’
-
-The following object is masked from ‘package:mboost’:
-
-    %+%
-
 > setwd("/home/icuanalyses")
 > source("consulting05-2025-mv/code/models/function.R")
 Loading required package: foreach
 Loading required package: iterators
+Loading required package: parallel
 Loading required package: rngtools
 > 
-> plot_dir = "consulting05-2025-mv/code/models/dumps/"
+> plot_dir = "consulting05-2025-mv/images/model_fit/"
 > baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
 > model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
-> model_mboost_filename = "consulting05-2025-mv/code/models/dumps/model_mboost.Rds"
-> cvm_mboost_filename = "consulting05-2025-mv/code/models/dumps/cvm_mboost.Rds"
 > 
 > # Script to fit a piecewise exponential model (PEM) using the pammtools package
 > patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
@@ -64,106 +53,187 @@ Loading required package: rngtools
 +   )
 > patient_transitions <- create_model_df(patient_long)
 Joining with `by = join_by(id, tstart, from)`
-> ped <- create_ped_data(patient_transitions) |> 
-+   dplyr::mutate(
-+     trans_1_4 = as.numeric(transition == "1->4"),
-+     trans_1_5 = as.numeric(transition == "1->5"),
-+     trans_2_1 = as.numeric(transition == "2->1"),
-+     trans_2_5 = as.numeric(transition == "2->5")
-+   )
-> 
+> ped <- create_ped_data(patient_transitions) 
 > mdl = readRDS(model_mgcv_filename)
-> 
-> # summary(mdl)
 > 
 > all_smooth_effects = gratia::smooth_estimates(mdl) 
 > smooths_string = unique(all_smooth_effects$.smooth)
 > smooths = sub(":.*$", "", smooths_string) |> unique()
 > 
 > lapply(smooths, function(smooth){
-+   gratia::draw(mdl, select = smooth, partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, smooth, ".png"))
++   try(gratia::draw(mdl, select = smooth, partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, smooth, ".png"), dpi = 300, width = 7, height = 7), silent = TRUE)
 + })
-Saving 7 x 7 in image
-Saving 7 x 7 in image
-Saving 7 x 7 in image
-Saving 7 x 7 in image
-Saving 7 x 7 in image
-Saving 7 x 7 in image
-Saving 7 x 7 in image
-Saving 7 x 7 in image
 [[1]]
-[1] "consulting05-2025-mv/code/models/dumps/ti(tend).png"
+[1] "consulting05-2025-mv/images/model_fit/ti(tend).png"
 
 [[2]]
-[1] "consulting05-2025-mv/code/models/dumps/ti(completed_mv_duration).png"
+[1] "consulting05-2025-mv/images/model_fit/ti(completed_mv_duration).png"
 
 [[3]]
-[1] "consulting05-2025-mv/code/models/dumps/ti(tend,completed_mv_duration).png"
+[1] "Error in map(smooths, eval_smooth, model = object, n = n, n_3d = n_3d,  : \n  ℹ In index: 1.\nCaused by error in `Summary.factor()`:\n! ‘min’ not meaningful for factors\n"
+attr(,"class")
+[1] "try-error"
+attr(,"condition")
+<error/purrr_error_indexed>
+Error in `map()`:
+ℹ In index: 1.
+Caused by error in `Summary.factor()`:
+! ‘min’ not meaningful for factors
+---
+Backtrace:
+     ▆
+  1. └─base::lapply(...)
+  2.   └─global FUN(X[[i]], ...)
+  3.     ├─base::try(...)
+  4.     │ └─base::tryCatch(...)
+  5.     │   └─base (local) tryCatchList(expr, classes, parentenv, handlers)
+  6.     │     └─base (local) tryCatchOne(expr, names, parentenv, handlers[[1L]])
+  7.     │       └─base (local) doTryCatch(return(expr), name, parentenv, handler)
+  8.     ├─ggplot2::ggsave(...)
+  9.     │ └─ggplot2:::get_plot_background(plot, bg)
+ 10.     │   └─rlang::is_bare_list(plot)
+ 11.     ├─gratia::draw(mdl, select = smooth, partial_match = TRUE)
+ 12.     ├─gratia:::draw.gam(mdl, select = smooth, partial_match = TRUE)
+ 13.     │ └─base::eval(.call, parent.frame())
+ 14.     │   └─base::eval(.call, parent.frame())
+ 15.     ├─gratia::assemble(object = mdl, select = smooth, partial_match = TRUE)
+ 16.     └─gratia:::assemble.gam(object = mdl, select = smooth, partial_match = TRUE)
+ 17.       ├─gratia::smooth_estimates(...)
+ 18.       └─gratia:::smooth_estimates.gam(...)
+ 19.         └─purrr::map(...)
+ 20.           └─purrr:::map_("list", .x, .f, ..., .progress = .progress)
+ 21.             ├─purrr:::with_indexed_errors(...)
+ 22.             │ └─base::withCallingHandlers(...)
+ 23.             ├─purrr:::call_with_cleanup(...)
+ 24.             ├─gratia (local) .f(.x[[i]], ...)
+ 25.             └─gratia:::eval_smooth.tensor.smooth(.x[[i]], ...)
+ 26.               ├─gratia::too_far_to_na(...)
+ 27.               └─gratia:::too_far_to_na.tensor.smooth(...)
+ 28.                 └─gratia:::.call_too_far(...)
+ 29.                   └─gratia::too_far(...)
+ 30.                     └─mgcv::exclude.too.far(x, y, ref_1, ref_2, dist = dist)
+ 31.                       └─base::Summary.factor(`<fct>`, na.rm = FALSE)
+ 32.                         └─base::stop(gettextf("%s not meaningful for factors", sQuote(.Generic)))
 
 [[4]]
-[1] "consulting05-2025-mv/code/models/dumps/ti(apache_score).png"
+[1] "consulting05-2025-mv/images/model_fit/ti(tend,completed_mv_duration).png"
 
 [[5]]
-[1] "consulting05-2025-mv/code/models/dumps/ti(tend,apache_score).png"
+[1] "consulting05-2025-mv/images/model_fit/s(apache_score).png"
 
 [[6]]
-[1] "consulting05-2025-mv/code/models/dumps/s(age).png"
+[1] "consulting05-2025-mv/images/model_fit/s(age).png"
 
 [[7]]
-[1] "consulting05-2025-mv/code/models/dumps/s(bmi).png"
+[1] "consulting05-2025-mv/images/model_fit/s(bmi).png"
 
 [[8]]
-[1] "consulting05-2025-mv/code/models/dumps/s(icu_id).png"
+[1] "consulting05-2025-mv/images/model_fit/s(icu_id).png"
 
 > 
+> # Complexity by transition
+> get_smooth_edf <- function(mod) {
++   smooths <- mod$smooth
++   edf_par <- mod$edf   # EDF per coefficient
++   
++   dplyr::bind_rows(lapply(smooths, function(s) {
++     idx <- s$first.para:s$last.para
++     tibble::tibble(
++       term = s$label,
++       edf  = sum(edf_par[idx])
++     )
++   }))
++ }
+> 
+> fe = summary(mdl, re.test = F)$p.table
+> 
+> edf_df <- get_smooth_edf(mdl) |> 
++   dplyr::mutate(transition_specific = grepl("trans", term)) |> 
++   tidyr::separate(term, into = c("smooth", "transition"), sep = ":", fill = "right") |> 
++   dplyr::mutate(transition = as.factor(dplyr::case_when(
++     is.na(transition) ~ "global",
++     transition == "trans_1_4" ~ "transition1->4",
++     transition == "trans_1_5" ~ "transition1->4",
++     transition == "trans_2_1" ~ "transition1->4",
++     transition == "trans_2_5" ~ "transition1->4",
++     TRUE ~ transition
++   ))) |> 
++   dplyr::mutate(
++     nums = stringr::str_extract_all(transition, "\\d+"),   # list-column of all integers
++     from = purrr::map_int(nums, ~ as.integer(.x[1])),   # 1st integer
++     to   = purrr::map_int(nums, ~ as.integer(.x[2]))    # 2nd integer
++   ) |> 
++   dplyr::select(-nums) 
+> trans_specific_table = edf_df |> 
++   dplyr::filter(transition != "global") |> 
++   dplyr::summarise(.by = c(from, to), edfs = sum(edf)) |> 
++   dplyr::mutate(transition = paste0("transition", from, "->", to)) |> 
++   dplyr::left_join(
++     ped |> 
++       dplyr::summarise(.by = transition, events = sum(ped_status)) |> dplyr::mutate(transition = paste0("transition", transition)), 
++     by = "transition"
++   ) |> 
++   dplyr::mutate(EPV = events / edfs) |> 
++   dplyr::left_join(
++     edf_df |> dplyr::mutate(re = startsWith(smooth, "s(icu_id)")) |> dplyr::filter(re) |> dplyr::select(transition), 
++     by = "transition"
++   ) |> 
++   dplyr::select(transition, from, to, events, edfs, EPV) 
+> global_smooth = edf_df |> dplyr::filter(transition == "global") |> dplyr::select(-from, -to)
+> 
+> trans_specific_table 
+# A tibble: 6 × 6
+  transition      from    to events  edfs   EPV
+  <chr>          <int> <int>  <dbl> <dbl> <dbl>
+1 transition1->4     1     4   7945 51.6   154.
+2 transition1->5     1     5    924  4.19  220.
+3 transition2->1     2     1  10902  3.40 3207.
+4 transition2->5     2     5    636  5.78  110.
+5 transition3->2     3     2  11340 14.2   799.
+6 transition3->5     3     5   2384 23.0   104.
+> global_smooth
+# A tibble: 1 × 4
+  smooth    transition   edf transition_specific
+  <chr>     <fct>      <dbl> <lgl>              
+1 s(icu_id) global      819. FALSE              
+> length(fe)
+[1] 152
+> sum(length(fe), global_smooth$edf, trans_specific_table$edfs)
+[1] 1073.218
+> ped |> dplyr::filter(ped_status == 1) |> nrow()
+[1] 34131
+> 
+>   
+> 
+> # Viz
 > all_smooth_effects = all_smooth_effects |> dplyr::mutate(country_id = as.factor(NA))
 > 
 > # print(mdl$contrast)
 > # print(mdl$sp)
-> # Plot using gratia -- NOTE: Gratia is on link level
 > ri_df = ped |> 
-+   dplyr::summarise(.by = c(country_id, icu_id, transition)) |> 
-+   dplyr::arrange(country_id) |> 
-+   dplyr::left_join(
-+     all_smooth_effects |> dplyr::filter(!is.na(country_id)) |> dplyr::rename(ri_country = .estimate) |> dplyr::select(country_id, ri_country, transition),
-+     by = c("country_id", "transition")
-+   ) |> 
 +   dplyr::left_join(
 +     all_smooth_effects |> dplyr::filter(!is.na(icu_id)) |> dplyr::rename(ri_icu = .estimate) |> dplyr::select(icu_id, ri_icu, transition), 
 +     by = c("icu_id", "transition")
-+   ) |> 
-+   dplyr::mutate(ri_total = ri_country + ri_icu)
-> 
-> extreme_ri = ri_df |> 
-+   dplyr::summarise(
-+     .by = c(transition), 
-+     min = min(ri_total),
-+     max = max(ri_total)
-+   )  
-> extreme_icu_id = ri_df |> 
-+   dplyr::group_by(transition) |> 
-+   dplyr::filter(
-+     ri_total %in% extreme_ri$min | ri_total %in% extreme_ri$max
-+   ) |> 
-+   dplyr::ungroup() |> 
-+   dplyr::arrange(transition, ri_total)
++   ) 
 > 
 > # To check result for average numerical and reference in every categorical, use a non-relevant RI country_id + icu_id --> i.e. smallest absolute diviation from the global mean
 > usual_icu_id = ri_df |> 
 +   dplyr::summarise(
 +     # Add country to know where the icu is - no other use
-+     .by = c(country_id, icu_id), 
-+     score = sum(abs(ri_total))
++     .by = c(icu_id), 
++     score = sum(abs(ri_icu))
 +   ) |> 
 +   dplyr::arrange(score) |> 
 +   head(1) |> 
 +   dplyr::pull(icu_id) 
+> 
 > # All non-specified variables are default, i.e. average or reference
-> ndf_usual <- pammtools::make_newdata(
-+   ped,
+> ndf_separate_mvyes = pammtools::make_newdata(
++   ped, 
 +   icu_id = as.factor(usual_icu_id),
 +   transition = unique(transition),
-+   tend = unique(tend)
++   tend = unique(tend),
++   completed_mv_duration = c(-1)
 + ) |> 
 +   # Following variables are actually wrong or disrupt the data
 +   dplyr::select(-transition_label, -has_completed_mv) |> 
@@ -174,65 +244,641 @@ Saving 7 x 7 in image
 +     trans_2_5 = as.numeric(transition == "2->5")
 +   )
 > 
-> # For each transition, add the extreme values of RI 
-> average_ndf_for_extreme_icu_ids = extreme_icu_id |> 
-+   dplyr::select(transition, country_id, icu_id) |> 
-+   dplyr::left_join(
-+     ndf_usual |> 
-+       dplyr::group_by(transition) |> 
-+       # dplyr::filter(tstart == 0 | tend == 57) |> 
-+       dplyr::filter(tstart == 0) |> 
-+       dplyr::select(-icu_id, - country_id),
-+     by = "transition"
+> ndf_usual <- pammtools::make_newdata(
++   ped,
++   icu_id = as.factor(usual_icu_id),
++   transition = unique(transition),
++   tend = unique(tend),
++   completed_mv_duration = c(5, 30) 
++ ) |> 
++   # Following variables are actually wrong or disrupt the data
++   dplyr::select(-transition_label, -has_completed_mv) |> 
++   dplyr::mutate(
++     trans_1_4 = as.numeric(transition == "1->4"),
++     trans_1_5 = as.numeric(transition == "1->5"),
++     trans_2_1 = as.numeric(transition == "2->1"),
++     trans_2_5 = as.numeric(transition == "2->5")
 +   )
 > 
-> ndf_usual = dplyr::bind_rows(
-+     ndf_usual,
-+     average_ndf_for_extreme_icu_ids
+> 
+> 
+> label_info <- ped |>
++   dplyr::summarise(
++     .by = c(transition_label, transition),
++     n = dplyr::n(),
++     ratio = 1
++   ) 
+> # https://ggplot2.tidyverse.org/reference/labellers.html
+> global_labeller <- labeller(
++   transition_label = ~ paste0(.x, "[", 1, "]")
++ )
+> 
+> # Funny part is, given a completed_mv_duration, hazards behave deterministically 
+> # Thus, consider
+> # a) mv:yes -> ... hazards which for any value of completed_mv_duration 
+> # b) hazards for a certain completed_mv_duration 
+>   # Then, hazards in mv:yes are deterministic: 
+>   # - all 0 where tend != completed_mv_duration
+>   # - all cause hazard = 1 --> use conditional cause-specific hazards to identify where someone is going
+> 
+> # a) model-estimated hazard for mv:yes: 
+> plot_separate_df = get_plot_df(
++   ndf = ndf_separate_mvyes, # |> 
++   #   dplyr::mutate(from_mvyes = startsWith(as.character(transition), "3")) |> 
++   #   dplyr::filter(from_mvyes),
++   mdl = mdl, 
++   transitions = unique(ped$transition), 
++   ci_hazard = TRUE, 
++   ci_trans = FALSE,
++   # nsim = 1000, 
++   nsim = 10, 
++   alpha = 0.05
++ )
+> 
+> ggplot(plot_separate_df, aes(x = tend)) + 
++   geom_ribbon(aes(ymax = hazard_upper, ymin = hazard_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
++   geom_line(aes(y = hazard)) + 
++   facet_wrap(~transition, scales = "free")
+> 
+> # b) model-estimates hazards given a value of completed_mv_duration
+> plot_usual_df = get_plot_df(
++   ndf = ndf_usual,
++   mdl = mdl, 
++   transitions = unique(ped$transition), 
++   ci_hazard = TRUE, 
++   ci_trans = TRUE,
++   nsim = 100, 
++   alpha = 0.05
++ )
+> # Hazard
+> haz_usual = plot_usual_df |>
++   ggplot(aes(x = tend)) +
++   geom_ribbon(aes(ymax = hazard_upper , ymin = hazard_lower, group = as.factor(completed_mv_duration), fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.2) +
++   geom_line(aes(y = ghost_hazard, color = as.factor(completed_mv_duration)), linetype = 2, alpha = 0.7) +
++   geom_line(aes(y = hazard, color = as.factor(completed_mv_duration))) +
++   # geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = hazard)) + 
++   facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 3)
+> haz_usual
+> ggsave(
++   filename = paste0(plot_dir, "haz_usual.png"), 
++   plot = haz_usual,
++   device   = ragg::agg_png,   # high-quality rasterizer
++   width    = 12,              # inches (make this larger for more panels)
++   height   = 8,               # inches
++   units    = "in",
++   dpi      = 400              # 300–600 is typical for print
++ )
+> 
+> # Transition Probabilities
+> ## ---
+> transprobs_usual = plot_usual_df|>
++   # dplyr::filter(icu_id == usual_icu_id) |> 
++   ggplot(aes(x = tend)) +
++   geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.2) +
++   geom_line(aes(y = trans_prob, color = as.factor(completed_mv_duration))) +
++   # geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = trans_prob)) + 
++   # facet_grid(admission_type ~ transition_label, labeller = global_labeller)
++   # facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
++   ylim(c(0, 1)) + 
++   facet_wrap(~transition, labeller = global_labeller, ncol = 3)
+> transprobs_usual
+> ggsave(
++   filename = paste0(plot_dir, "transprobs_usual.png"), 
++   plot = transprobs_usual,
++   device   = ragg::agg_png,   # high-quality rasterizer
++   width    = 12,              # inches (make this larger for more panels)
++   height   = 8,               # inches
++   units    = "in",
++   dpi      = 400              # 300–600 is typical for print
++ )
+> 
+> 
+> ### cond probs plot
+> ndf_pplot <- pammtools::make_newdata(
++   ped,
++   # icu_id = as.factor(usual_icu_id),
++   transition = unique(transition),
++   tend = unique(tend),
++   # completed_mv_duration = unique(completed_mv_duration)
++   completed_mv_duration = 1:61
++ ) |> 
++   # Following variables are actually wrong or disrupt the data
++   dplyr::select(-transition_label, -has_completed_mv) |> 
++   dplyr::mutate(
++     trans_1_4 = as.numeric(transition == "1->4"),
++     trans_1_5 = as.numeric(transition == "1->5"),
++     trans_2_1 = as.numeric(transition == "2->1"),
++     trans_2_5 = as.numeric(transition == "2->5")
 +   )
 > 
-> # Plots based on averages and references
-> plot_usual_df <- ndf_usual |>
-+   dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
-+   dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) |>
-+   # Add values of interest
-+   # TODO: What level of confidence are these ci?
-+   pammtools::add_cumu_hazard(mdl, ci = TRUE) |>
-+   # Adding transition probabilities causes some problems. Also, the ci are odd anyway...
-+   pammtools::add_trans_prob(mdl, ci = TRUE) |>
-+   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
-+   pammtools::add_hazard(mdl, ci = TRUE) |>
-+   dplyr::ungroup() |>
-+   dplyr::left_join(
-+     patient_transitions |> dplyr::select(transition, transition_label) |> unique(),
-+     by = "transition"
-+   )
-Error in `map()`:
-ℹ In index: 1.
-ℹ With name: 1.
-Caused by error in `alpha[t, trans]`:
-! incorrect number of dimensions
-Backtrace:
-     ▆
-  1. ├─dplyr::left_join(...)
-  2. ├─dplyr::ungroup(...)
-  3. ├─pammtools::add_hazard(...)
-  4. ├─pammtools:::add_hazard.default(...)
-  5. │ └─"hazard" %in% names(newdata)
-  6. ├─pammtools::add_trans_prob(...)
-  7. │ └─pammtools:::add_trans_ci(newdata, object)
-  8. │   └─base::lapply(...)
-  9. │     └─pammtools (local) FUN(X[[i]], ...)
- 10. │       └─split(nlst[[i]], groups_trans) %>% map_dfr(get_trans_prob)
- 11. ├─purrr::map_dfr(., get_trans_prob)
- 12. │ └─purrr::map(.x, .f, ...)
- 13. │   └─purrr:::map_("list", .x, .f, ..., .progress = .progress)
- 14. │     ├─purrr:::with_indexed_errors(...)
- 15. │     │ └─base::withCallingHandlers(...)
- 16. │     ├─purrr:::call_with_cleanup(...)
- 17. │     └─pammtools (local) .f(.x[[i]], ...)
- 18. └─base::.handleSimpleError(...)
- 19.   └─purrr (local) h(simpleError(msg, call))
- 20.     └─cli::cli_abort(...)
- 21.       └─rlang::abort(...)
-Execution halted
+> get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, mv_yes_state_idx = 3, mv_no_state_idx = 2, initial_state_dist = c(0, 0, 0, 0, 0)){
++   initial_state_dist[mv_yes_state_idx] = 1
++   diag_transition_matrix = get_named_transition_matrix(transitions)
++ 
++   ndf$hazard = predict(mdl, type="response", newdata = ndf)
++ 
++   ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
++   ndf = enforce_deterministic_mvyes_hazards(ndf, obs_start_day = obs_start_day)
++ 
++   ndf = ndf |> 
++     dplyr::group_by(
++         age, apache_score, bmi, year, primary_diagnosis, admission_type, sex,  
++         n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, 
++         completed_mv_duration, transition
++     ) |>
++     dplyr::arrange(
++         age, apache_score, bmi, year, year, primary_diagnosis, admission_type, sex,  
++         n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, 
++         completed_mv_duration, transition, tend
++     ) 
++   
++     ndf = ndf |> dplyr::ungroup(transition) |> dplyr::mutate(trans_prob = NA)
++     # List of hazards matrices at each time for each grouping factor
++     hazard_matrix_list =  ndf |> 
++       dplyr::group_map(.f = ~ get_transition_matrices(data = .x, diag_transition_matrix = diag_transition_matrix, tend_min = min(ndf$tend), tend_max = max(ndf$tend), grp = .y))
++ 
++     trans_probs_at_fixed_t = list()
++     state_dist_at_t = list()
++     for (group_idx in unique(dplyr::group_indices(ndf))) {
++       hazard_matrices = hazard_matrix_list[[group_idx]]
++       trans_probs = Reduce("%*%", hazard_matrices, accumulate = TRUE)
++ 
++       # NOTE! Hier ist der group_idx die completed_mv_duration, NICHT time
++       trans_probs_at_fixed_t[[as.character(group_idx)]] = trans_probs[[t]] 
++       
++       # If completed_mv_duration is shorter than the day we start our analysis, 
++       # a patient ist no longer in state mv:yes, i.e. in this case, the inital state distribution is c(0, 1, 0, 0, 0)
++       init_state = initial_state_dist
++       if (group_idx <= (obs_start_day - 1)) {
++         init_state[mv_yes_state_idx] = 0
++         init_state[mv_no_state_idx] = 1
++       }
++       state_dist_at_t[[as.character(group_idx)]] = init_state %*% trans_probs[[t]]
++     }
++ 
++     return(do.call(rbind, state_dist_at_t) |> as.data.frame() |> dplyr::mutate(completed_mv_duration = dplyr::row_number()))
++ }
+> distr = get_state_prob_at_t(t = 57, ndf = ndf_pplot, mdl = mdl, transitions = unique(ped$transition))
+> 
+> state_occup = distr |> 
++   tidyr::pivot_longer(
++     cols = !contains("completed_mv_duration"),
++     names_to = "state",
++     values_to = "probability"
++   ) |> 
++   ggplot(aes(x = completed_mv_duration, y = probability, fill = state)) +
++   geom_col() + 
++   geom_vline(xintercept = 4, alpha = 0.5) 
+> state_occup
+> ggsave(
++   filename = paste0(plot_dir, "state_occup.png"), 
++   plot = state_occup,
++   device   = ragg::agg_png,   # high-quality rasterizer
++   width    = 12,              # inches (make this larger for more panels)
++   height   = 8,               # inches
++   units    = "in",
++   dpi      = 400              # 300–600 is typical for print
++ )
+> 
+> 
+> 
+> 
+> ############################################## 
+> # Time plot in 
+> # GGally::ggpairs(patient_long |> dplyr::select(time, admission_type, primary_diagnosis, age, sex, bmi))
+> 
+> 
+> # # "Integrate out" covariates to display plot only conditional 
+> # # We are only interesting in completed_mv as during mv, the exposure is time itself 
+> # non_mv_yes_transitions = unique(ped$transition)[-c(grepl(unique(ped$transition), pattern = "3->") |> which())] 
+> # non_mv_yes_transitions = droplevels(non_mv_yes_transitions)
+> 
+> # # Pretty much any combination of covariates is unique. 
+> # # So I just use uniform distribution 1 / nrow(unique(ped$id)) for my covariate prior? 
+> # # ped |> 
+> # #   dplyr::select(
+> # #     c(
+> # #         id, apache_score, age, bmi, 
+> # #         year, primary_diagnosis, admission_type, sex,
+> # #         n_days_oral_nutrition_d1_4, n_days_low_calorie_intake_d1_4, n_days_low_protein_intake_d1_4, n_days_propofol_d1_4
+> # #       )
+> # #   ) |> 
+> # #   dplyr::summarise(
+> # #   .by = c(
+> # #       apache_score, age, bmi, 
+> # #       year, primary_diagnosis, admission_type, sex,
+> # #       n_days_oral_nutrition_d1_4, n_days_low_calorie_intake_d1_4, n_days_low_protein_intake_d1_4, n_days_propofol_d1_4
+> # #     )
+> # #   ) |> 
+> # #   nrow()
+> # # length(unique(ped$id))
+> # covariate_prior = rep(1 / length(unique(ped$id)), length(unique(ped$id)))
+> # ndf_pplot = ped |> 
+> #   dplyr::group_by(id) |> 
+> #   dplyr::slice(1) |> 
+> #   dplyr::ungroup() |> 
+> #   # Remove column I'd like to replace anyway to ensure code breaks if I miss them 
+> #   dplyr::select(-c(
+> #     tstart, tend, ped_status, has_completed_mv, transition, 
+> #     transition_label, completed_mv_duration, country_id, from_mvno, interval, offset
+> #   )) |> 
+> #   dplyr::mutate(icu_id = usual_icu_id)
+> # min_tend = min(ped[ped$transition %in% non_mv_yes_transitions, "tend"])
+> # max_tend = max(ped[ped$transition %in% non_mv_yes_transitions, "tend"])
+> # max_tend = 3
+> # # Use expand.grid to create all covariates and then left_join the actual covariates onto the grid which yields the new data
+> # # test = expand.grid(
+> # #   id = unique(ped$id), 
+> # #   tend = min_tend:max_tend, 
+> # #   completed_mv_duration = min_tend:max_tend, 
+> # #   transition = non_mv_yes_transitions
+> # # ) |> 
+> # #   dplyr::left_join(
+> # #     ndf_pplot,
+> # #     by = "id"
+> # #   ) 
+> 
+> # ndf_pplot = expand.grid(
+> #   id =  as.factor(usual_icu_id),
+> #   tend = min_tend:max_tend, 
+> #   completed_mv_duration = min_tend:max_tend, 
+> #   transition = non_mv_yes_transitions
+> # ) |> 
+> # dplyr::filter(completed_mv_duration < tend) |> 
+> #   dplyr::left_join(
+> #     ndf_pplot,
+> #     by = "id"
+> #   ) |> 
+> #   dplyr::mutate(
+> #     trans_1_4 = as.numeric(transition == "1->4"),
+> #     trans_1_5 = as.numeric(transition == "1->5"),
+> #     trans_2_1 = as.numeric(transition == "2->1"),
+> #     trans_2_5 = as.numeric(transition == "2->5")
+> #   ) |> 
+> #   dplyr::arrange(id, transition, tend)
+> 
+> # source("consulting05-2025-mv/code/models/function.R")
+> # get_plot_df(ndf = ndf_pplot, mdl = mdl, transitions = non_mv_yes_transitions, ci = FALSE)
+> 
+> # # 
+> # test$pred = predict(mdl, newdata = test, type = "response")
+> # ndf_pplot = ndf_pplot[rep(seq_len(nrow(ndf_pplot)), each = max_tend), ]
+> 
+> 
+> 
+> # ndf_pplot <- pammtools::make_newdata(
+> #   ped,
+> #   icu_id = usual_icu_id,
+> #   transition = non_mv_yes_transitions,
+> #   tend = unique(ped$tend),
+> #   completed_mv_duration = unique(ped$tend)
+> # ) |> 
+> #   dplyr::filter(completed_mv_duration <= tend) |>
+> #   # Following variables are actually wrong or disrupt the data
+> #   dplyr::select(-transition_label, -has_completed_mv) |> 
+> #   dplyr::mutate(
+> #     trans_1_4 = as.numeric(transition == "1->4"),
+> #     trans_1_5 = as.numeric(transition == "1->5"),
+> #     trans_2_1 = as.numeric(transition == "2->1"),
+> #     trans_2_5 = as.numeric(transition == "2->5")
+> #   )
+> 
+> 
+> 
+> # # ----------------------
+> # # Generate new data for plotting / prediction
+> # # For first feeling, consider all numericals at their average and all categoricals at their reference for an average country and icu
+> # # How many countries and ICU ids we have per transition
+> # # all_smooth_effects |> 
+> # #   dplyr::filter(grepl("_id", .smooth)) |> 
+> # #   dplyr::summarise(.by = .smooth, dplyr::n())
+> # # # Figure out which of these is an average country + icu combination for plotting
+> # # average_icu_id = all_smooth_effects |> 
+> # #   dplyr::filter(grepl("_id", .smooth)) |> 
+> # #   dplyr::summarise(
+> # #     .by = c(icu_id), RI = sum(abs(.estimate))
+> # #   ) |> 
+> # #   dplyr::arrange(RI) |> 
+> # #   dplyr::pull(icu_id) |> 
+> # #   head(1) 
+> 
+> 
+> 
+> 
+> # # quantiles <- c(0.05, 0.25, 0.5, 0.75, 0.95)
+> # # n_days_d1_4 <- 1:3
+> 
+> # # ref_year <- "2011"
+> # # ref_primary_diagnosis <- unique(ped$primary_diagnosis)[[1]]
+> 
+> # # ndf <- pammtools::make_newdata(
+> # #   ped,
+> # #   icu_id = as.factor(27),
+> # #   transition = unique(transition),
+> # #   tend = unique(tend),
+> # #   # completed_mv_duration = quantile(completed_mv_duration, prob = quantiles),
+> # #   completed_mv_duration = ped |> 
+> # #     dplyr::filter(completed_mv_duration != 0)  |> 
+> # #     dplyr::summarise(completed_mv_duration = quantile(completed_mv_duration, prob = quantiles)) |> 
+> # #     dplyr::pull(completed_mv_duration),
+> # #   n_days_oral_nutrition_d1_4 = as.factor(1), # n_days_d1_4,
+> # #   n_days_low_protein_intake_d1_4 = as.factor(1), # n_days_d1_4,
+> # #   n_days_low_calorie_intake_d1_4 = as.factor(1), # n_days_d1_4,
+> # #   n_days_propofol_d1_4 = as.factor(1), # n_days_d1_4,
+> # #   # apache_score = mean(ped$apache_score),
+> # #   # age = mean(ped$age),
+> # #   # bmi = mean(ped$bmi),
+> # #   # Categoricals
+> # #   year = as.factor(ref_year),
+> # #   # year = unique(ped$year),
+> # #   # primary_diagnosis = unique(ped$primary_diagnosis),
+> # #   primary_diagnosis = ref_primary_diagnosis,
+> # #   admission_type = unique(admission_type),
+> # #   sex = unique(sex)
+> # # )
+> 
+> 
+> 
+> # # # TODO: Put this into a function
+> # # # Check also: https://adibender.github.io/pammtools/articles/multi-state.html
+> # # # TODO: Compare fit to AJ
+> # # # ## Plots
+> # # # mdl <- readRDS(file = "consulting05-2025-mv/code/models/dumps/discrete_time_model.Rds")
+> # # # mdl = baseline
+> 
+> # # # smooths = gratia::smooth_terms(mdl)
+> # # gratia::smooth_estimates(mdl, select = "icu_id", partial_match = TRUE) 
+> # # gratia::smooth_estimates(mdl, select = "country_id", partial_match = TRUE) 
+> 
+> # # ci_alpha <- 0.025
+> 
+> # # plot_df <- ndf |>
+> # #   # reduce ndf complexity for display and reduce calculation burden
+> # #   # dplyr::filter(
+> # #   # completed_mv_duration,
+> # #   # n_days_oral_nutrition_d1_4 == 0,
+> # #   # n_days_low_protein_intake_d1_4 == 0,
+> # #   # n_days_low_calorie_intake_d1_4  == 0,
+> # #   # n_days_propofol_d1_4  == 0,
+> # #   # apache_score
+> # #   # age
+> # #   # bmi
+> # #   # year == "2011",
+> # #   # admission_type
+> # #   # primary_diagnosis == "sepsis",
+> # #   # sex == "male"
+> # #   # ) |>
+> # #   # !! Group ndf by all categorical data BEFORE calculating values of interest
+> # #   dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
+> # #   dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) |>
+> # #   # Add values of interest
+> # #   # TODO: What level of confidence are these ci?
+> # #   pammtools::add_cumu_hazard(mdl, ci = TRUE) |>
+> # #   # Adding transition probabilities causes some problems. Also, the ci are odd anyway...
+> # #   pammtools::add_trans_prob(mdl, ci = TRUE) |>
+> # #   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
+> # #   pammtools::add_hazard(mdl, ci = TRUE) |>
+> # #   dplyr::ungroup() |>
+> # #   dplyr::select(-transition_label) |> # These are not the ones we are looking for
+> # #   dplyr::left_join(
+> # #     patient_transitions |> dplyr::select(transition, transition_label) |> unique(),
+> # #     by = "transition"
+> # #   )
+> 
+> # # label_info <- ped |>
+> # #   dplyr::summarise(
+> # #     .by = c(transition_label, transition),
+> # #     n = dplyr::n(),
+> # #     events = sum(ped_status),
+> # #     ratio = events / n,
+> # #     edf_ratio = NA
+> # #   ) |>
+> # #   # Arrange by transition laben bc then order is as facet_grid applies it
+> # #   dplyr::arrange(transition_label)
+> 
+> # # # https://ggplot2.tidyverse.org/reference/labellers.html
+> # # global_labeller <- labeller(
+> # #   transition_label = ~ paste0(.x, "[", round(label_info$ratio, 3), "]")
+> # # )
+> 
+> # # # Hazard
+> # # haz = plot_df |>
+> # #   dplyr::filter(
+> # #     # Confounder-model-variables:
+> # #     # completed_mv_duration: numerical
+> # #     # n_days_oral_nutrition_d1_4: categorical
+> # #     n_days_oral_nutrition_d1_4 == 1,
+> # #     # n_days_low_protein_intake_d1_4: categorical
+> # #     n_days_low_protein_intake_d1_4 == 1,
+> # #     # n_days_low_calorie_intake_d1_4: categorical
+> # #     n_days_low_calorie_intake_d1_4 == 1,
+> # #     # n_days_propofol_d1_4: categorical
+> # #     n_days_propofol_d1_4 == 1,
+> # #     # apache_score: numerical
+> # #     # age: numerical
+> # #     # bmi: numerical
+> # #     # year: categorical
+> # #     year == "2011",
+> # #     # primary_diagnosis: categorical
+> # #     # primary_diagnosis == "sepsis",
+> # #     # admission_type: categorical
+> # #     # sex: categorical
+> # #     sex == "male"
+> # #   ) |>
+> # #   ggplot(aes(x = tend, color = as.factor(completed_mv_duration))) +
+> # #   geom_ribbon(aes(ymax = ci_upper, ymin = ci_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+> # #   geom_line(aes(y = hazard)) +
+> # #   # facet_grid(sex~transition_label, labeller = labeller(transition_label= ~paste0(.x, " [", round(n_events$ratio, 2) ,"]")))
+> # #   facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
+> # # ggsave(
+> # #   filename = paste0(plot_dir, "haz.png"), 
+> # #   plot = haz,
+> # #   device   = ragg::agg_png,   # high-quality rasterizer
+> # #   width    = 12,              # inches (make this larger for more panels)
+> # #   height   = 8,               # inches
+> # #   units    = "in",
+> # #   dpi      = 400              # 300–600 is typical for print
+> # # )
+> 
+> # # # Cumu Hazard
+> # # cumhaz = plot_df |>
+> # #   dplyr::filter(
+> # #     # Confounder-model-variables:
+> # #     # completed_mv_duration: numerical
+> # #     # n_days_oral_nutrition_d1_4: categorical
+> # #     n_days_oral_nutrition_d1_4 == 1,
+> # #     # n_days_low_protein_intake_d1_4: categorical
+> # #     n_days_low_protein_intake_d1_4 == 1,
+> # #     # n_days_low_calorie_intake_d1_4: categorical
+> # #     n_days_low_calorie_intake_d1_4 == 1,
+> # #     # n_days_propofol_d1_4: categorical
+> # #     n_days_propofol_d1_4 == 1,
+> # #     # apache_score: numerical
+> # #     # age: numerical
+> # #     # bmi: numerical
+> # #     # year: categorical
+> # #     year == "2011",
+> # #     # primary_diagnosis: categorical
+> # #     # primary_diagnosis == "sepsis",
+> # #     # admission_type: categorical
+> # #     # sex: categorical
+> # #     sex == "male"
+> # #   ) |>
+> 
+> # #   ggplot(aes(x = tend, color = as.factor(completed_mv_duration))) +
+> # #   geom_ribbon(aes(ymax = cumu_upper, ymin = cumu_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+> # #   geom_line(aes(y = cumu_hazard)) +
+> # #   # facet_grid(admission_type ~ transition_label, labeller = global_labeller, scale = "free")
+> # #   facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
+> # # ggsave(
+> # #   filename = paste0(plot_dir, "cumhaz.png"), 
+> # #   plot = cumhaz,
+> # #   device   = ragg::agg_png,   # high-quality rasterizer
+> # #   width    = 12,              # inches (make this larger for more panels)
+> # #   height   = 8,               # inches
+> # #   units    = "in",
+> # #   dpi      = 400              # 300–600 is typical for print
+> # # )
+> 
+> # # # Transition Probabilities
+> # # # WHAT is going on???
+> # # plot_df |>
+> # #   dplyr::filter(trans_upper < trans_prob) |>
+> # #   dplyr::summarise(.by = c(trans_lower, trans_prob, trans_upper))
+> # # ## ---
+> # # transprobs = plot_df |>
+> # #   # categorical Variables:
+> # #   dplyr::filter(
+> # #     # Confounder-model-variables:
+> # #     # completed_mv_duration: numerical
+> # #     # n_days_oral_nutrition_d1_4: categorical
+> # #     n_days_oral_nutrition_d1_4 == 1,
+> # #     # n_days_low_protein_intake_d1_4: categorical
+> # #     n_days_low_protein_intake_d1_4 == 1,
+> # #     # n_days_low_calorie_intake_d1_4: categorical
+> # #     n_days_low_calorie_intake_d1_4 == 1,
+> # #     # n_days_propofol_d1_4: categorical
+> # #     n_days_propofol_d1_4 == 1,
+> # #     # apache_score: numerical
+> # #     # age: numerical
+> # #     # bmi: numerical
+> # #     # year: categorical
+> # #     year == "2011",
+> # #     # primary_diagnosis: categorical
+> # #     # primary_diagnosis == "sepsis",
+> # #     # admission_type: categorical
+> # #     # sex: categorical
+> # #     sex == "male"
+> # #   ) |>
+> # #   ggplot(aes(x = tend, color = as.factor(completed_mv_duration))) +
+> # #   # geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
+> # #   geom_line(aes(y = trans_prob)) +
+> # #   # facet_grid(admission_type ~ transition_label, labeller = global_labeller)
+> # #   # facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
+> # #   facet_wrap(~transition_label, labeller = global_labeller, ncol = 3)
+> # # ggsave(
+> # #   filename = paste0(plot_dir, "transprobs.png"), 
+> # #   plot = transprobs,
+> # #   device   = ragg::agg_png,   # high-quality rasterizer
+> # #   width    = 12,              # inches (make this larger for more panels)
+> # #   height   = 8,               # inches
+> # #   units    = "in",
+> # #   dpi      = 400              # 300–600 is typical for print
+> # # )
+> 
+> # # # (S06)
+> # # # pammtools::gg_re(mdl)
+> # # # Takes quite some time:
+> # # # GGally::ggpairs(patient |> dplyr::select(age, bmi, apache_score))
+> 
+> # # # TODO: Write Code to fit an array of different models over night. This takes ages... wtf
+> # # # And create ndf / plot df right away cause that takes ages as well and is pretty damn large, too
+> # # # Also, save some model diagnostics (schoenfeld?) or IC value somewhere
+> # # # --> Need to evaluate schoenfeld based on fitted model, too...
+> 
+> 
+> 
+> 
+> 
+> 
+> 
+> # ####### Conditional hazards
+> # ndf_conditional <- pammtools::make_newdata(
+> #   ped,
+> #   icu_id = unique(ped$icu),
+> #   transition = unique(transition),
+> #   completed_mv_duration = unique(ped$completed_mv_duration)
+> # ) |> 
+> #   # Following variables are actually wrong or disrupt the data
+> #   dplyr::select(-transition_label, -has_completed_mv) |> 
+> #   dplyr::mutate(
+> #     trans_1_4 = as.numeric(transition == "1->4"),
+> #     trans_1_5 = as.numeric(transition == "1->5"),
+> #     trans_2_1 = as.numeric(transition == "2->1"),
+> #     trans_2_5 = as.numeric(transition == "2->5")
+> #   )
+> 
+> # ndf_conditional$pred = predict(mdl, newdata = ndf_conditional, type = "response")
+> # ggplot(ndf_conditional, aes(x = completed_mv_duration, y = pred)) + 
+> #   geom_line(aes(group = icu_id)) + 
+> #   facet_wrap(~transition) + 
+> #   ylim(c(0, 1))
+> 
+> # ggplot(ped, aes(x = apache_score, y = ped_status)) + 
+> #   geom_point() + 
+> #   facet_wrap(~transition)
+> # GGally::ggpairs(patient_long |> dplyr::filter(!event_type %in% c("mv_start", "icu_admission")) |> dplyr::select(time, completed_mv_duration, year, sex, admission_type, primary_diagnosis, event_type) |> unique())
+> 
+> # patient_long |> 
+> #   dplyr::filter(!event_type %in% c("mv_start", "icu_admission")) |> 
+> #   ggplot(aes(x = completed_mv_duration, color = primary_diagnosis)) + 
+> #   geom_boxplot(aes(y = time)) + 
+> #   facet_wrap(~event_type)
+> 
+> # patient_long |> 
+> #   dplyr::filter(!event_type %in% c("mv_start", "icu_admission")) |> 
+> #   dplyr::summarise(.by = c(event_type, primary_diagnosis), median_mv = median(completed_mv_duration), n = dplyr::n())
+> 
+> # Person with largest hazard: 
+> # ped_test = ped
+> # ped_test$pred = predict(mdl, newdata = ped, type = "response")
+> # ped_test |> 
+> #   dplyr::summarise(
+> #     .by = transition,
+> #     max_hazard = max(pred),
+> #     icu_id = icu_id[which.max(pred)],
+> #     country_id = country_id[which.max(pred)]
+> #   )
+> 
+> 
+> # # Plots based on averages and references
+> # plot_usual_df <- ndf_usual |>
+> #   dplyr::group_by(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition) |>
+> #   dplyr::arrange(year, primary_diagnosis, admission_type, sex,  n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, completed_mv_duration, transition, tend) |>
+> #   # Add values of interest
+> #   # TODO: What level of confidence are these ci?
+> #   pammtools::add_cumu_hazard(mdl, ci = TRUE) |>
+> #   # Adding transition probabilities causes some problems. Also, the ci are odd anyway...
+> #   pammtools::add_trans_prob(mdl, ci = TRUE) |>
+> #   # NOTE: using add_hazard BEFORE add_cumu_hazard and add_trans_prob just breaks calculation. What??
+> #   pammtools::add_hazard(mdl, ci = TRUE) |>
+> #   dplyr::ungroup() |>
+> #   dplyr::left_join(
+> #     patient_transitions |> dplyr::select(transition, transition_label) |> unique(),
+> #     by = "transition"
+> #   )
+> # saveRDS(plot_usual_df, paste0(plot_dir, "plot_usual_df.Rds"))
+> # plot_usual_df = readRDS(paste0(plot_dir, "plot_usual_df.Rds"))
+> # Conservative calculation of FE, i.e. 
+>   # 1 + p + 2 within every transition
+>   # 1 for Intercept (not modelled for every transition, but conservative, so I just do)
+>   # 2 for the two (counrty and icu) variances estimated
+>   # Where p contains: 
+>     # Number of transition specific estimates; use EDFs for smooth terms
+>     # Number of global estimates in model (like year)   
+>   # --> Thus "conservative"
+> 
+> 
+> proc.time()
+   user  system elapsed 
+370.948 867.157 193.350 

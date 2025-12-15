@@ -1,0 +1,194 @@
+
+R version 4.4.3 (2025-02-28) -- "Trophy Case"
+Copyright (C) 2025 The R Foundation for Statistical Computing
+Platform: x86_64-pc-linux-gnu
+
+R is free software and comes with ABSOLUTELY NO WARRANTY.
+You are welcome to redistribute it under certain conditions.
+Type 'license()' or 'licence()' for distribution details.
+
+  Natural language support but running in an English locale
+
+R is a collaborative project with many contributors.
+Type 'contributors()' for more information and
+'citation()' on how to cite R or R packages in publications.
+
+Type 'demo()' for some demos, 'help()' for on-line help, or
+'help.start()' for an HTML browser interface to help.
+Type 'q()' to quit R.
+
+[Previously saved workspace restored]
+
+> # nohup R CMD BATCH ./consulting05-2025-mv/code/daily_pre.R &
+> # PID: 2966572
+> lubridate::now()
+[1] "2025-11-22 09:01:20 CET"
+> 
+> library(msm)
+> library(ggplot2)
+> adv_events <- readRDS("consulting05-2025-mv/data/adv_events.Rds") |> 
++   dplyr::mutate(
++     event_type = as.factor(event_type),
++     std_total_calories_kcal = (total_calories_kcal - mean(total_calories_kcal, na.rm = TRUE)) / sd(total_calories_kcal, na.rm = TRUE),
++     y = dplyr::case_when(
++       event_type == "mv_discontinued" ~ -2,
++       event_type == "death" ~ -1,
++       TRUE ~ std_total_calories_kcal
++     )
++   ) |> 
++   dplyr::filter(event_type != "icu_admission") 
+>   
+> remove_ids = adv_events |> dplyr::filter(is.na(y)) |> dplyr::pull(study_id) |> unique()
+> adv_events = adv_events |> dplyr::filter(!(study_id %in% remove_ids))
+> # if(min(adv_events$y) == 0) adv_events$y 
+> # ggplot(adv_events, aes(x = y)) + geom_histogram()
+> 
+> # Some do not start at time 0 with mv. For those, move them to time 0
+> non_zero_start_ids = adv_events |> dplyr::summarise(.by = study_id, t = min(time)) |> dplyr::filter(t > 0) |> dplyr::pull(study_id)
+> adv_events[adv_events$study_id %in% non_zero_start_ids, "time"] = - 1 + adv_events[adv_events$study_id %in% non_zero_start_ids, "time"]  
+> length(non_zero_start_ids)
+[1] 1590
+> # Once is not enough. Good code. Copy pasta.
+> non_zero_start_ids = adv_events |> dplyr::summarise(.by = study_id, t = min(time)) |> dplyr::filter(t > 0) |> dplyr::pull(study_id)
+> adv_events[adv_events$study_id %in% non_zero_start_ids, "time"] = (- 1) + adv_events[adv_events$study_id %in% non_zero_start_ids, "time"]  
+> length(non_zero_start_ids)
+[1] 297
+> non_zero_start_ids = adv_events |> dplyr::summarise(.by = study_id, t = min(time)) |> dplyr::filter(t > 0) |> dplyr::pull(study_id)
+> adv_events[adv_events$study_id %in% non_zero_start_ids, "time"] = (- 1) + adv_events[adv_events$study_id %in% non_zero_start_ids, "time"]  
+> length(non_zero_start_ids)
+[1] 0
+> 
+> lambda1 = as.numeric(quantile(adv_events$y, 0.3))
+> lambda2 = as.numeric(quantile(adv_events$y, 0.8))
+> sd0 = sd(adv_events$y[adv_events$y > 0])
+> any(is.na(adv_events$y))
+[1] FALSE
+> fit_norm = msm(
++     y ~ time, 
++     subject = study_id, 
++     data = adv_events, 
++     qmatrix = rbind(
++         c(0,    0.5,    0,      0.5),
++         c(0,    0,      0.5,    0.5),
++         c(0,    0,      0,      0  ),
++         c(0,    0,      0,      0  )
++     ), 
++     hmodel = list(
++         hmmNorm(lambda1, 3* sd0), 
++         hmmNorm(lambda2, 3* sd0),
++         hmmIdent(-2),
++         hmmIdent(-1)
++     ),
++     initprobs = c(0.5, 0.5, 0, 0),
++     est.initprobs = TRUE,
++     control = list(maxit = 1000, trace = 1, reltol = 1e-6, fnscale = 5e5),
++     method = "BFGS"
++ )
+initial  value 1.127666 
+iter  10 value 0.626596
+iter  20 value 0.561151
+iter  30 value 0.420012
+iter  40 value 0.301810
+iter  50 value 0.301031
+iter  60 value 0.300888
+iter  70 value 0.298932
+iter  80 value 0.297278
+iter  90 value 0.295574
+iter 100 value 0.295520
+final  value 0.295516 
+converged
+Used 146 function and 102 gradient evaluations
+> saveRDS(fit_norm, "consulting05-2025-mv/code/models/daily_pre_norm_msm.Rds")
+> 
+> 
+> 
+> #### Trying pois
+> adv_events <- readRDS("consulting05-2025-mv/data/adv_events.Rds") |> 
++   dplyr::mutate(
++     event_type = as.factor(event_type),
++     y = dplyr::case_when(
++       event_type == "mv_discontinued" ~ -2,
++       event_type == "death" ~ -1,
++       TRUE ~ total_calories_kcal + 1e-6
++     )
++   ) |> 
++   dplyr::filter(event_type != "icu_admission") 
+>   
+> remove_ids = adv_events |> dplyr::filter(is.na(y)) |> dplyr::pull(study_id) |> unique()
+> adv_events = adv_events |> dplyr::filter(!(study_id %in% remove_ids))
+> # if(min(adv_events$y) == 0) adv_events$y 
+> # ggplot(adv_events, aes(x = y)) + geom_histogram()
+> 
+> # Some do not start at time 0 with mv. For those, move them to time 0
+> non_zero_start_ids = adv_events |> dplyr::summarise(.by = study_id, t = min(time)) |> dplyr::filter(t > 0) |> dplyr::pull(study_id)
+> adv_events[adv_events$study_id %in% non_zero_start_ids, "time"] = - 1 + adv_events[adv_events$study_id %in% non_zero_start_ids, "time"]  
+> length(non_zero_start_ids)
+[1] 1590
+> # Once is not enough. Good code. Copy pasta.
+> non_zero_start_ids = adv_events |> dplyr::summarise(.by = study_id, t = min(time)) |> dplyr::filter(t > 0) |> dplyr::pull(study_id)
+> adv_events[adv_events$study_id %in% non_zero_start_ids, "time"] = (- 1) + adv_events[adv_events$study_id %in% non_zero_start_ids, "time"]  
+> length(non_zero_start_ids)
+[1] 297
+> non_zero_start_ids = adv_events |> dplyr::summarise(.by = study_id, t = min(time)) |> dplyr::filter(t > 0) |> dplyr::pull(study_id)
+> adv_events[adv_events$study_id %in% non_zero_start_ids, "time"] = (- 1) + adv_events[adv_events$study_id %in% non_zero_start_ids, "time"]  
+> length(non_zero_start_ids)
+[1] 0
+> 
+> pos <- adv_events$y[adv_events$y > 0]
+> 
+> # rough means for low vs high states
+> mu1 <- as.numeric(quantile(pos, 0.3, na.rm = TRUE))
+> mu2 <- as.numeric(quantile(pos, 0.8, na.rm = TRUE))
+> 
+> # overall mean/var to get a sensible shape/scale baseline
+> m  <- mean(pos, na.rm = TRUE)
+> v  <- var(pos,  na.rm = TRUE)
+> 
+> shape0 <- m^2 / v
+> scale0 <- v   / m
+> 
+> shape1 <- shape0
+> shape2 <- shape0
+> scale1 <- mu1 / shape1
+> scale2 <- mu2 / shape2
+> 
+> any(is.na(adv_events$y))
+[1] FALSE
+> fit_poi = msm(
++     y ~ time, 
++     subject = study_id, 
++     data = adv_events, 
++     qmatrix = rbind(
++         c(0,    0.25,   0,      0.25),
++         c(0,    0,      0.25,   0.25),
++         c(0,    0,      0,      0  ),
++         c(0,    0,      0,      0  )
++     ), 
++     hmodel = list(
++         hmmGamma(shape = shape1, rate = 1 / scale1),
++         hmmGamma(shape = shape2, rate = 1 / scale2),
++         hmmIdent(-2),
++         hmmIdent(-1)
++     ),
++     initprobs = c(0.5, 0.5, 0, 0),
++     est.initprobs = TRUE,
++     control = list(maxit = 1000, trace = 1, reltol = 1e-6, fnscale = 5e5),
++     method = "BFGS"
++ )
+initial  value 5.089302 
+iter  10 value 2.873295
+iter  20 value 2.854775
+iter  30 value 2.850818
+iter  40 value 2.849207
+iter  50 value 2.848888
+iter  60 value 2.848388
+iter  70 value 2.848161
+final  value 2.848069 
+converged
+Used 85 function and 78 gradient evaluations
+> saveRDS(fit_poi, "consulting05-2025-mv/code/models/daily_pre_poi_msm.Rds")
+> 
+> 
+> proc.time()
+     user    system   elapsed 
+ 3169.912 10948.142   682.662 
