@@ -14,6 +14,7 @@ library(broom)
 library(forcats)
 library(mboost)
 library(survival)
+library(scales)
 
 # load functions
 source("/home/icuanalyses/consulting05-2025-mv/code/plot_helper.R")
@@ -238,6 +239,83 @@ ggplot(patient, aes(x = bmi, fill = has_died)) +
         fill = "Has died"
     ) + 
     theme_minimal()
+
+# primary diagnosis
+bar_primary <- ggplot(patient, aes(x = primary_diagnosis)) + 
+  geom_bar(aes(y = after_stat(count/sum(count) * 100))) + 
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+  scale_x_discrete(labels = c(
+    "respiratory" = "Respiratory", 
+    "sepsis" = "Sepsis", 
+    "cardi-vascular" = "Cardiovascular", 
+    "orthopedic/trauma" = "Orthopedic/Trauma", 
+    "gastrointestinal" = "Gastrointestinal", 
+    "neurologic" = "Neurologic", 
+    "metabolic" = "Metabolic", 
+    "renal" = "Renal"
+  )) +
+  labs(
+    x = "Primary Diagnosis", 
+    y = "Percentage"
+  ) + 
+  theme_bw(
+    base_size = 14
+  ) +
+  theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold"),
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+bar_primary
+
+ggsave(
+  filename = paste0(plot_dir, "bar_primary.png"), 
+  plot = bar_primary,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+# admission type
+bar_admission <- ggplot(patient, aes(x = admission_type)) + 
+  geom_bar(aes(y = after_stat(count/sum(count) * 100))) + 
+  scale_y_continuous(labels = label_percent(scale = 1)) +
+    scale_x_discrete(labels = c(
+   "surgical elective" = "Surgical Elective", 
+   "medical" = "Medical", 
+   "surgical emergency" = "Surgical Emergency"
+  )) +
+  labs(
+    x = "Admission Type", 
+    y = "Percentage"
+  ) + 
+  theme_bw(
+    base_size = 14
+  ) +
+  theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold")
+    #axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+
+bar_admission
+
+ggsave(
+  filename = paste0(plot_dir, "bar_admission.png"), 
+  plot = bar_admission,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 
 # death
 ggplot(patient, aes(x = has_died)) + 
@@ -505,6 +583,7 @@ cor(patient$mv_duration, patient$has_died)
 describe_var(df = patient, column = "age")
 describe_var(patient, "apache_score")
 describe_var(patient, "bmi")
+describe_var(patient, "mv_duration")
 
 describe_var(patient, "sex", type = 2)
 describe_var(patient, "admission_type", type = 2)

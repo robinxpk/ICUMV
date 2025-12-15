@@ -1205,6 +1205,5 @@ patient |> pull(country_id) |> unique() |> length()
 # -> all countries stay in dataset
 
 
-str(patient_sas$mv_start_yn)
-
-table(patient_long$event_type)
+# daily dataset
+daily_sas <- haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = "latin1")
