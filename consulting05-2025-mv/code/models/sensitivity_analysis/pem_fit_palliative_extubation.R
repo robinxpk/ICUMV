@@ -1,5 +1,11 @@
-# nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit_pall_extub.R &
-# ID: 1284081
+# nohup R CMD BATCH ./consulting05-2025-mv/code/models/sensitivity_analysis/pem_fit_palliative_extubation.R &
+# ID: 1278143
+Sys.setenv(OMP_NUM_THREADS = "10", MKL_NUM_THREADS = "10")
+
+# If linked to BLAS with threads:
+library(RhpcBLASctl)
+blas_set_num_threads(10)
+omp_set_num_threads(10)
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
 source("consulting05-2025-mv/code/load_data.R")

@@ -9,10 +9,10 @@ source("consulting05-2025-mv/code/models/function.R")
 patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions <- create_model_df(patient_long)
 patient_transitions_etm <- patient_transitions |> dplyr::mutate(
-    from = as.character(state),
-    to = ifelse(censored == TRUE, "cens", as.character(next_state)), 
+    from = as.character(from),
+    to = ifelse(censored == TRUE, "cens", as.character(to)), 
     status = ifelse(censored == TRUE, 0, 1), 
-    id = study_id, 
+    id = id, 
     entry = tstart, 
     exit = tstop
 ) |> dplyr::select(id, entry, exit, from, to, status)
@@ -45,7 +45,7 @@ trans_mat
 patient_transitions_etm |> dplyr::filter(from == "mv:yes" & to == "hospital") |> nrow() 
 patient_transitions_etm |> dplyr::filter(from == "mv:yes" & to == "discharge") |> nrow() 
 patient_transitions_etm |> dplyr::filter(from == "mv:no" & to == "discharge") |> nrow() 
-patient_transitions_etm |> dplyr::filter(from == "death") |> nrow() # 2312
+patient_transitions_etm |> dplyr::filter(from == "death") |> nrow() # 2312 fixed now
 patient_transitions_etm |> dplyr::filter(from == "discharge") |> nrow() 
 patient_transitions_etm |> dplyr::filter(from == "hospital" & to == "mv:yes") |> nrow() 
 patient_transitions_etm |> dplyr::filter(from == "hospital" & to == "mv:no") |> nrow() 

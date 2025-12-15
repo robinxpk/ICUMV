@@ -26,7 +26,7 @@ plot_patient_journey = function(
         geom_rect(data = patient |> dplyr::filter(study_id == ex_id), aes(xmin = mv_start_time, xmax = mv_discontinued_time, ymin = -Inf, ymax = Inf, fill = "MV-duration"), alpha = 0.4) +
         # Add horizontal line for whole duration (dashed)
         geom_hline(yintercept = const_y_height, alpha = 0) + # Without this line, the plot does now work at all. Wtf. I set alpha to 0 as "work around".
-        geom_segment(data = patient |> dplyr::filter(study_id == ex_id), aes(x = hospital_admission_time, xend = max(death_time, hospital_discharge_time, na.rm = T)), y = const_y_height, yend = const_y_height, linetype = "dashed") +
+        geom_segment(data = patient |> dplyr::filter(study_id == ex_id), aes(x = 0, xend = max(death_time, hospital_discharge_time, na.rm = T)), y = const_y_height, yend = const_y_height, linetype = "dashed") +
         # Add icu line (solid)
         geom_segment(data = patient |> dplyr::filter(study_id == ex_id), aes(x = icu_admission_time, xend = end_of_obs_time, linewidth = "icu duration"), y = const_y_height, yend = const_y_height, alpha = 0.5) +
         # Add event markers
@@ -69,7 +69,6 @@ patient |> dplyr::select(contains("_date"))
 
 # 2) Number of patients where hospital discharge is missing
 patient |> 
-    dplyr::filter(is.na(hospital_discharge_date)) |> 
     dplyr::select(!contains("orig_")) |> 
     nrow()
 

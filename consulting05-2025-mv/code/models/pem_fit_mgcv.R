@@ -1,8 +1,14 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_fit_mgcv.R &
-# PID: 598383
+# PID: 3292670
 lubridate::now()
 # NOTE: The complexity of the Model selection algortihm may be too much...
 # Solution could be to fit a super complex model and check the edf of the splines if linear or smth..
+Sys.setenv(OMP_NUM_THREADS = "10", MKL_NUM_THREADS = "10")
+
+# If linked to BLAS with threads:
+library(RhpcBLASctl)
+blas_set_num_threads(10)
+omp_set_num_threads(10)
 
 # Load libraries and functions
 library(mboost)
@@ -53,58 +59,55 @@ ped <- create_ped_data(patient_transitions) |>
 # Thus, maybe I can stratify only for transitions from mv:no
 # 2) Based on pretty much all residuals, completed_mv_duration has a time varying effect. Thus, should include a spline for that variable over time
 
-if (refit_baseline) {
-  baseline <- mgcv::bam(
-    formula = ped_status ~ transition +
-      s(tend, by = transition, bs = "cr") +
-      # Time varying variables
-      completed_mv_duration +
-      # Time constant variables
-      ## -- Summary of first 4 days info (all numerical - discrete)
-      n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 +
-      ## -- Variables at admission
-      apache_score + age + bmi + # Numerical
-      year + primary_diagnosis + admission_type + sex + # Factor / Categorical
-      # Random ICU Effect (frailty)
-      s(icu_id, bs = "re", by = transition),
-      # s(country_id, bs = "re"),
-    discrete = TRUE,
-    select = TRUE,
-    # gamma = log(nrow(ped)) / 2, 
-    family = binomial(),
-    data = ped,
-    method = "fREML"
-  )
+# if (refit_baseline) {
+#   baseline <- mgcv::bam(
+#     formula = ped_status ~ transition +
+#       s(tend, by = transition, bs = "cr") +
+#       # Time varying variables
+#       completed_mv_duration +
+#       # Time constant variables
+#       ## -- Summary of first 4 days info (all numerical - discrete)
+#       n_days_oral_nutrition_d1_4 + n_days_low_protein_intake_d1_4 + n_days_low_calorie_intake_d1_4 + n_days_propofol_d1_4 +
+#       ## -- Variables at admission
+#       apache_score + age + bmi + # Numerical
+#       year + primary_diagnosis + admission_type + sex + # Factor / Categorical
+#       # Random ICU Effect (frailty)
+#       s(icu_id, bs = "re", by = transition),
+#       # s(country_id, bs = "re"),
+#     discrete = TRUE,
+#     select = TRUE,
+#     # gamma = log(nrow(ped)) / 2, 
+#     family = binomial(),
+#     data = ped,
+#     method = "fREML"
+#   )
 
-  saveRDS(baseline, file = baseline_filename)
-}
+#   saveRDS(baseline, file = baseline_filename)
+# }
 
 if (refit_model) {
   model_mgcv = fit_mgcv(ped = ped)
   saveRDS(model_mgcv, file = model_mgcv_filename)
 }
 
-baseline <- readRDS(file = baseline_filename)
-summary(baseline)
-
 model_mgcv <- readRDS(file = model_mgcv_filename)
 summary(model_mgcv)
 
 
-# mgcv::concurvity(model_mgcv, full = TRUE)
-# mgcv model blueprint
-mgcv_bp = fit_mgcv(ped = ped, fit_model = FALSE)
+# # mgcv::concurvity(model_mgcv, full = TRUE)
+# # mgcv model blueprint
+# mgcv_bp = fit_mgcv(ped = ped, fit_model = FALSE)
 
-X_df <- as.data.frame(mgcv_bp$X)  # convert to data frame
-names(X_df) <- paste0("x", seq_len(ncol(X_df)))  # clean names
+# X_df <- as.data.frame(mgcv_bp$X)  # convert to data frame
+# names(X_df) <- paste0("x", seq_len(ncol(X_df)))  # clean names
 
-gee_dat <- cbind(ped[, c("ped_status", "icu_id")], X_df)
+# gee_dat <- cbind(ped[, c("ped_status", "icu_id")], X_df)
 
-# Step 2: fit GEE on that basis
-gee_fit <- geeglm(
-  ped_status ~ . - icu_id,   # all columns of X_df as covariates
-  family = binomial,
-  id     = icu_id,
-  corstr = "exchangeable",   # or "ar1", etc.
-  data   = gee_dat
-)
+# # Step 2: fit GEE on that basis
+# gee_fit <- geeglm(
+#   ped_status ~ . - icu_id,   # all columns of X_df as covariates
+#   family = binomial,
+#   id     = icu_id,
+#   corstr = "exchangeable",   # or "ar1", etc.
+#   data   = gee_dat
+# )

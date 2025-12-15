@@ -1,5 +1,5 @@
 # nohup R CMD BATCH ./consulting05-2025-mv/code/models/pem_result_analysis.R &
-# PID: 3382877
+# PID: 557922
 lubridate::now()
       #  transition     transition_label      events
       #  1->4           hospital->discharge     7945
@@ -16,6 +16,13 @@ source("consulting05-2025-mv/code/models/function.R")
 plot_dir = "consulting05-2025-mv/images/model_fit/"
 baseline_filename <- "consulting05-2025-mv/code/models/dumps/baseline_model.Rds"
 model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+plot_settings = theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold"),
+    legend.position = "bottom"
+  )
 
 # Script to fit a piecewise exponential model (PEM) using the pammtools package
 patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
@@ -34,7 +41,7 @@ smooths_string = unique(all_smooth_effects$.smooth)
 smooths = sub(":.*$", "", smooths_string) |> unique()
 
 lapply(smooths, function(smooth){
-  gratia::draw(mdl, select = smooth, partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, smooth, ".png"), dpi = 300, width = 7, height = 7)
+  try(gratia::draw(mdl, select = smooth, partial_match = TRUE) |> ggsave(filename = paste0(plot_dir, smooth, ".png"), dpi = 300, width = 7, height = 7), silent = TRUE)
 })
 
 # Complexity by transition
@@ -50,16 +57,28 @@ get_smooth_edf <- function(mod) {
     )
   }))
 }
-edf_df <- get_smooth_edf(mdl)
-edf_df = edf_df |> 
-  tidyr::separate(term, into = c("smooth", "transition"), sep = ":") |> 
+
+fe = summary(mdl, re.test = F)$p.table
+
+edf_df <- get_smooth_edf(mdl) |> 
+  dplyr::mutate(transition_specific = grepl("trans", term)) |> 
+  tidyr::separate(term, into = c("smooth", "transition"), sep = ":", fill = "right") |> 
+  dplyr::mutate(transition = as.factor(dplyr::case_when(
+    is.na(transition) ~ "global",
+    transition == "trans_1_4" ~ "transition1->4",
+    transition == "trans_1_5" ~ "transition1->4",
+    transition == "trans_2_1" ~ "transition1->4",
+    transition == "trans_2_5" ~ "transition1->4",
+    TRUE ~ transition
+  ))) |> 
   dplyr::mutate(
     nums = stringr::str_extract_all(transition, "\\d+"),   # list-column of all integers
     from = purrr::map_int(nums, ~ as.integer(.x[1])),   # 1st integer
     to   = purrr::map_int(nums, ~ as.integer(.x[2]))    # 2nd integer
   ) |> 
   dplyr::select(-nums) 
-edf_df |> 
+trans_specific_table = edf_df |> 
+  dplyr::filter(transition != "global") |> 
   dplyr::summarise(.by = c(from, to), edfs = sum(edf)) |> 
   dplyr::mutate(transition = paste0("transition", from, "->", to)) |> 
   dplyr::left_join(
@@ -69,12 +88,18 @@ edf_df |>
   ) |> 
   dplyr::mutate(EPV = events / edfs) |> 
   dplyr::left_join(
-    edf_df |> dplyr::mutate(re = startsWith(smooth, "s(icu_id)")) |> dplyr::filter(re) |> dplyr::select(transition, ri_edf = edf), 
+    edf_df |> dplyr::mutate(re = startsWith(smooth, "s(icu_id)")) |> dplyr::filter(re) |> dplyr::select(transition), 
     by = "transition"
   ) |> 
-  dplyr::select(transition, from, to, events, ri_edf, edfs, EPV)
+  dplyr::select(transition, from, to, events, edfs, EPV) 
+global_smooth = edf_df |> dplyr::filter(transition == "global") |> dplyr::select(-from, -to)
 
-    
+trans_specific_table 
+global_smooth
+length(fe)
+sum(length(fe), global_smooth$edf, trans_specific_table$edfs)
+ped |> dplyr::filter(ped_status == 1) |> nrow()
+
   
 
 # Viz
@@ -84,8 +109,8 @@ all_smooth_effects = all_smooth_effects |> dplyr::mutate(country_id = as.factor(
 # print(mdl$sp)
 ri_df = ped |> 
   dplyr::left_join(
-    all_smooth_effects |> dplyr::filter(!is.na(icu_id)) |> dplyr::rename(ri_icu = .estimate) |> dplyr::select(icu_id, ri_icu, transition), 
-    by = c("icu_id", "transition")
+    all_smooth_effects |> dplyr::filter(!is.na(icu_id)) |> dplyr::rename(ri_icu = .estimate) |> dplyr::select(icu_id, ri_icu), 
+    by = c("icu_id")
   ) 
 
 # To check result for average numerical and reference in every categorical, use a non-relevant RI country_id + icu_id --> i.e. smallest absolute diviation from the global mean
@@ -100,6 +125,7 @@ usual_icu_id = ri_df |>
   dplyr::pull(icu_id) 
 
 # All non-specified variables are default, i.e. average or reference
+# To have a valid empirical comparison, I use average values WITHIN mv:yes
 ndf_separate_mvyes = pammtools::make_newdata(
   ped, 
   icu_id = as.factor(usual_icu_id),
@@ -121,7 +147,7 @@ ndf_usual <- pammtools::make_newdata(
   icu_id = as.factor(usual_icu_id),
   transition = unique(transition),
   tend = unique(tend),
-  completed_mv_duration = c(5, 30) 
+  completed_mv_duration = c(2, 30) 
 ) |> 
   # Following variables are actually wrong or disrupt the data
   dplyr::select(-transition_label, -has_completed_mv) |> 
@@ -132,7 +158,20 @@ ndf_usual <- pammtools::make_newdata(
     trans_2_5 = as.numeric(transition == "2->5")
   )
 
+# Empirical validation
+emp_haz = ped |> 
+  dplyr::summarise(
+    .by = c(transition, tend),
+    n_risk_set = dplyr::n(), 
+    n_events = sum(ped_status)
+  ) |> 
+  dplyr::mutate(emp_haz = n_events / n_risk_set)
 
+emp_haz |> 
+  ggplot(aes(x = tend, y = emp_haz)) + 
+  geom_line() + 
+  geom_smooth() + 
+  facet_wrap(~transition)
 
 label_info <- ped |>
   dplyr::summarise(
@@ -167,20 +206,29 @@ plot_separate_df = get_plot_df(
   alpha = 0.05
 )
 
-ggplot(plot_separate_df, aes(x = tend)) + 
+plot_separate_df |> 
+  dplyr::filter(grepl("3->", transition)) |> 
+  ggplot(aes(x = tend)) + 
   geom_ribbon(aes(ymax = hazard_upper, ymin = hazard_lower), xmin = 0, xmax = Inf, alpha = 0.1, fill = "blue") +
   geom_line(aes(y = hazard)) + 
+  geom_smooth(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(y = emp_haz)) + 
   facet_wrap(~transition, scales = "free")
 
+
 # b) model-estimates hazards given a value of completed_mv_duration
-source("consulting05-2025-mv/code/models/function.R")
+
+emp_haz |> 
+  ggplot(aes(x = tend, y = emp_haz)) + 
+  geom_line() + 
+  geom_smooth() + 
+  facet_wrap(~transition)
 plot_usual_df = get_plot_df(
   ndf = ndf_usual,
   mdl = mdl, 
   transitions = unique(ped$transition), 
   ci_hazard = TRUE, 
   ci_trans = TRUE,
-  nsim = 100, 
+  nsim = 5, 
   alpha = 0.05
 )
 # Hazard
@@ -189,6 +237,7 @@ haz_usual = plot_usual_df |>
   geom_ribbon(aes(ymax = hazard_upper , ymin = hazard_lower, group = as.factor(completed_mv_duration), fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.2) +
   geom_line(aes(y = ghost_hazard, color = as.factor(completed_mv_duration)), linetype = 2, alpha = 0.7) +
   geom_line(aes(y = hazard, color = as.factor(completed_mv_duration))) +
+  geom_smooth(data = emp_haz, aes(y = emp_haz)) + 
   # geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = hazard)) + 
   facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 3)
 haz_usual
@@ -291,35 +340,105 @@ get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, mv_y
 
     return(do.call(rbind, state_dist_at_t) |> as.data.frame() |> dplyr::mutate(completed_mv_duration = dplyr::row_number()))
 }
-source("consulting05-2025-mv/code/models/function.R")
 distr = get_state_prob_at_t(t = 57, ndf = ndf_pplot, mdl = mdl, transitions = unique(ped$transition))
 
-state_occup = distr |> 
-  tidyr::pivot_longer(
-    cols = !contains("completed_mv_duration"),
-    names_to = "state",
+# state_occup = distr |> 
+#   tidyr::pivot_longer(
+#     cols = !contains("completed_mv_duration"),
+#     names_to = "state",
+#     values_to = "probability"
+#   ) |> 
+#   ggplot(aes(x = completed_mv_duration, y = probability, fill = state)) +
+#   geom_col() + 
+#   geom_vline(xintercept = 4, alpha = 0.5) 
+# state_occup
+# ggsave(
+#   filename = paste0(plot_dir, "state_occup.png"), 
+#   plot = state_occup,
+#   device   = ragg::agg_png,   # high-quality rasterizer
+#   width    = 12,              # inches (make this larger for more panels)
+#   height   = 8,               # inches
+#   units    = "in",
+#   dpi      = 400              # 300–600 is typical for print
+# )
+
+
+
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+state_occup <- distr |>
+  pivot_longer(
+    cols = -completed_mv_duration,
+    names_to  = "state",
     values_to = "probability"
-  ) |> 
-  ggplot(aes(x = completed_mv_duration, y = probability, fill = state)) +
-  geom_col() + 
-  geom_vline(xintercept = 4, alpha = 0.5) 
-state_occup
+  ) |>
+  # stacking order bottom -> top:
+  # 3 (ICU:MV), 5 (Death), 4 (Discharge), 1 (Hospital), 2 (ICU:No MV)
+  mutate(
+    state = factor(state,
+                   levels = c("3", "2", "1", "4", "5"))
+  )
+
+state_occ_color_blind = ggplot(state_occup,
+       aes(x = completed_mv_duration,
+           y = probability,
+           fill = state)) +
+  geom_col(width = 0.9) +
+  geom_vline(xintercept = 4, colour = "black", alpha = 1, linewidth = 1) +
+  coord_cartesian(ylim = c(0, 1)) +          # no more “removed rows” warning
+  scale_x_continuous("Completed MV Duration") +
+  scale_y_continuous("State occupation probability") +
+  scale_fill_manual(
+    name   = NULL,                            # legend title
+    breaks = c("3", "2", "1", "4", "5"),      # legend order
+    labels = c(
+      "ICU:MV",
+      "ICU:No MV",
+      "Hospital",
+      "Discharge",
+      "Death"
+    ),
+    values = c(
+    "3" = "#E69F00",  # ICU: MV
+    "2" = "#0072B2",  # ICU: No MV
+    "1" = "#D55E00",  # Hospital
+    "4" = "#009E73",  # Discharge
+    "5" = "#CC79A7"   # Death
+    )
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(
+    legend.position   = "bottom",
+    legend.box        = "horizontal",
+    panel.grid.major  = element_line(colour = "grey85", linewidth = 0.4),
+    panel.grid.minor  = element_blank(),
+    axis.title.x      = element_text(margin = margin(t = 8)),
+    axis.title.y      = element_text(margin = margin(r = 8))
+  )  + 
+  labs(
+    title = "State occupation probability [t = 57]",
+    subtitle = ""
+  )  + 
+plot_settings 
+state_occ_color_blind
 ggsave(
   filename = paste0(plot_dir, "state_occup.png"), 
-  plot = state_occup,
+  plot = state_occ_color_blind,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 12,              # inches (make this larger for more panels)
-  height   = 8,               # inches
+  width    = 11.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
 )
 
 
-
-
 ############################################## 
 # Time plot in 
-GGally::ggpairs(patient_long |> dplyr::select(time, admission_type, primary_diagnosis, age, sex, bmi))
+# GGally::ggpairs(patient_long |> dplyr::select(time, admission_type, primary_diagnosis, age, sex, bmi))
 
 
 # # "Integrate out" covariates to display plot only conditional 
@@ -751,4 +870,190 @@ GGally::ggpairs(patient_long |> dplyr::select(time, admission_type, primary_diag
     # Number of transition specific estimates; use EDFs for smooth terms
     # Number of global estimates in model (like year)   
   # --> Thus "conservative"
+
+
+###### Plotting for presentation
+## States in the order you want on the x-axis
+states <- c("ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge", "Death")
+
+## Color palette for the states
+state_cols <- c(
+  "ICU: MV"            = "#d7191c",
+  "ICU: No MV"         = "#2c7bb6",
+  "Hospital"           = "#fdae61",
+  "Hospital Discharge" = "#abdda4",
+  "Death"              = "#313695"
+)
+
+## A small theme helper to mimic the style of your figure
+state_theme <- theme_minimal(base_size = 14) +
+  theme(
+    panel.grid.major = element_line(colour = "grey80", linewidth = 0.4),
+    panel.grid.minor = element_blank(),
+    axis.title.x     = element_text(margin = margin(t = 8)),
+    axis.title.y     = element_text(margin = margin(r = 8))
+  )
+
+# -------------------------------------------------------------------
+# 1) Plot with bars only for ICU: MV and ICU: No MV
+# -------------------------------------------------------------------
+
+values1 <- c(0.40, 0.60, 0, 0, 0)   # example numbers (probabilities or counts)
+
+df1 <- data.frame(
+  state = factor(states, levels = states),
+  value = values1
+)
+
+p1 <- ggplot(df1, aes(x = state, y = value, fill = state)) +
+  geom_col(width = 0.7) +
+  theme(
+    panel.grid = element_blank(),   # remove all gridlines
+    axis.ticks.y = element_blank(), # remove y-axis ticks
+    axis.title.y = element_blank(), # remove y-axis ticks
+    axis.text.y  = element_blank(),  # remove y-axis tick labels
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  ) + 
+  scale_fill_manual(values = state_cols, guide = "none") +
+  labs(
+    x = NULL,
+    y = NULL
+  ) +
+  ylim(0, max(values1) * 1.2) +
+  theme_minimal()
+
+p1 = p1+ labs(y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(
+    # remove all y-axis info
+    axis.title.y = element_blank(),
+    axis.text.y  = element_blank(),
+    axis.ticks.y = element_blank(),
+
+    # make x labels larger & bold
+    axis.text.x  = element_text(size = 16)
+  )
+ggsave(
+  filename = paste0(plot_dir, "inital_state_occu.png"), 
+  plot = p1,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+# -------------------------------------------------------------------
+# 2) Randomise the numbers in each bar and plot again
+# -------------------------------------------------------------------
+
+set.seed(123)  # for reproducibility
+values2 <- runif(length(states), min = 0, max = 1)
+values2 <- values2 / sum(values2)          # normalise to sum to 1 (optional)
+
+df2 <- data.frame(
+  state = factor(states, levels = states),
+  value = values2
+)
+
+p2 <- ggplot(df2, aes(x = state, y = value, fill = state)) +
+  geom_col(width = 0.7) +
+  theme(
+    panel.grid = element_blank(),   # remove all gridlines
+    axis.ticks.y = element_blank(), # remove y-axis ticks
+    axis.title.y = element_blank(), # remove y-axis ticks
+    axis.text.y  = element_blank(),  # remove y-axis tick labels
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  ) + 
+  scale_fill_manual(values = state_cols, guide = "none") +
+  labs(
+    x = NULL,
+    y = NULL
+  ) +
+  ylim(0, max(values1) * 1.2) +
+  theme_minimal()
+
+p2 = p2 + 
+  labs(y = NULL) +
+  theme_minimal(base_size = 14) +
+  theme(
+    # remove all y-axis info
+    axis.title.y = element_blank(),
+    axis.text.y  = element_blank(),
+    axis.ticks.y = element_blank(),
+
+    # make x labels larger & bold
+    axis.text.x  = element_text(size = 16)
+  )
+
+
+ggsave(
+  filename = paste0(plot_dir, "later_state_occu.png"), 
+  plot = p2,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+
+
+library(ggplot2)
+
+# Toy follow-up times for two subjects
+d <- data.frame(
+  id      = factor(c("ID 1", "ID 2"), levels = c("ID 1", "ID 2")),
+  t_start = 0,
+  t_end   = c(8, 15)   # ID 1 ends at 8, ID 2 at 14
+)
+
+censoring = ggplot(d, aes(y = id)) +
+  # vertical lines for start / end of study (now black;
+  # "End study" moved to 14 to cross upper line)
+  geom_vline(xintercept = 0,  colour = "black", linewidth = 1) +
+  geom_vline(xintercept = 15, colour = "black", linewidth = 1) +
+
+  # subject follow-up segments, upper red, lower green
+  geom_segment(aes(x = t_start, xend = t_end, yend = id, colour = id),
+               linewidth = 2, lineend = "round") +
+  geom_point(aes(x = t_end, colour = id), size = 3) +
+  scale_colour_manual(
+    values = c("ID 1" = "darkgreen", "ID 2" = "red3"),
+    guide = "none"
+  ) +
+
+
+  # axis labels and limits (keep grid lines, only end ticks labelled)
+  scale_x_continuous(
+    "Days after ICU admission",
+    limits = c(0, 20),
+    breaks = c(0, 5, 10, 15, 20),
+    labels = c("Study Start", "", "", "Study End", "")
+  ) +
+  labs(y = "Subjects", title = "Censoring example") +
+
+  theme_minimal(base_size = 13) +
+  theme(
+    panel.grid.major.y = element_line(colour = "black", linewidth = 0.5),
+    panel.grid.major.x = element_line(colour = "grey85", linewidth = 0.4),
+    panel.grid.minor   = element_blank(),
+    axis.title.x       = element_text(margin = margin(t = 8)),
+    axis.title.y       = element_text(margin = margin(r = 8)),
+    axis.text          = element_text(colour = "black")
+  ) + 
+  plot_settings
+ggsave(
+  filename = paste0(plot_dir, "censoring.png"), 
+  plot = censoring,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
 

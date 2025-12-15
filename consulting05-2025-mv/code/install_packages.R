@@ -29,6 +29,7 @@ libs = c(
     # "mlr3", "mlr3learners", "mlr3viz", "randomForestSRC","pracma", # ML packages
     # "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
     "msm",
+    "RhpcBLASctl",
     "pammtools" # For Piecewise exponential models
 )
 install.packages(libs)

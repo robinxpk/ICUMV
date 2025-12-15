@@ -280,7 +280,7 @@ create_per_transition_single_state_task <- function(task_multi_state, .transitio
     )
 }
 
-create_ped_data <- function(patient_transitions) {
+create_ped_data <- function(patient_transitions, timescale = "calendar") {
     ped <- pammtools::as_ped(
         data = patient_transitions,
         ### Confounder Model:
@@ -305,7 +305,7 @@ create_ped_data <- function(patient_transitions) {
         # But calender time considers that 
         # e.g. a patient being discharged from ICU (i.e. longer stay in ICU) has a different hazard to be discharged from hospital than a patient only briefly on ICU
         # NOTE: Duration in mv:yes is considered by completed_mv_duration
-        timescale = "calendar",
+        timescale = timescale,
         id = "id",
         cut = seq(from = 0, to = max(patient_transitions$tstop), by = 1)
     )
@@ -1014,8 +1014,8 @@ fit_mgcv = function(ped, fit_model = TRUE){
       ti(completed_mv_duration, by = trans_2_1, bs = "ts", k = 5) +
       ti(completed_mv_duration, by = trans_2_5, bs = "ts", k = 5) +
 
-      ti(tend, year,     by = trans_3_2, bs = c("ts", "fs"), k = c(5, 5)) +
-      ti(tend, year,     by = trans_3_5, bs = c("ts", "fs"), k = c(5, 5)) +
+    #   ti(tend, year,     by = trans_3_2, bs = c("ts", "fs"), k = c(5, 5)) +
+    #   ti(tend, year,     by = trans_3_5, bs = c("ts", "fs"), k = c(5, 5)) +
     #   ti(tend, year,     by = trans_2_1, bs = c("ts", "fs"), k = c(5, 5)) +
 
       ti(tend, completed_mv_duration, by = trans_1_4, bs = c("ts","ts"), k = c(5,5)) +
@@ -1050,7 +1050,6 @@ fit_mgcv = function(ped, fit_model = TRUE){
       # Random ICU Effect (frailty)
     #   s(icu_id, bs = "re", by = transition),
       s(icu_id, bs = "re"),
-    ,
     # family   = binomial(link = "cloglog"),          
     family   = binomial(),          
     discrete = TRUE,
@@ -1307,4 +1306,69 @@ add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha, o
   newdata$trans_upper <- apply(sim_trans_probs, 1, quantile, probs = 1 - alpha / 2)
 
   newdata
+}
+
+
+get_hazard_ratios = function(ndf, ref_model, cmp_model, ci = FALSE, nsim = 100, alpha = 0.05, pal_bias_days = 2, obs_start_day = 4){
+  get_hazard_ci = function(newdata, ref_model, cmp_model, nsim, alpha){
+      get_sim_fit_mat = function(newdata, object, nsim){
+        X     <- mgcv::predict.gam(object, newdata = newdata, type = "lpmatrix")
+        coefs <- coef(object)
+        V     <- object$Vp
+
+        # Use object to identify used family which contains the link / respose function
+        fam = object$family
+        sim_coef_mat <- mvtnorm::rmvnorm(nsim, mean = coefs, sigma = V)
+        sim_fit_mat <- apply(sim_coef_mat, 1, function(z) fam$linkinv(X %*% z))
+
+        return(sim_fit_mat)
+      }
+      ref_sim_fit_mat = get_sim_fit_mat(newdata, ref_model, nsim)
+      cmp_sim_fit_mat = get_sim_fit_mat(newdata, cmp_model, nsim)
+
+      # create list with replicated newdata
+      nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "completed_mv_duration", "from", "to")], simplify=F))
+
+      # add cumu-hazard in each element and calculate trans_prob with perturbed hazards
+      nlst <- lapply(1:nsim, function(i) {
+        ref_sim_ndf = cbind(nlst[[i]], hazard = ref_sim_fit_mat[, i]) 
+        cmp_sim_ndf = cbind(nlst[[i]], hazard = cmp_sim_fit_mat[, i]) 
+
+        ref_sim_ndf  = enforce_deterministic_mvyes_hazards(ref_sim_ndf, obs_start_day = obs_start_day)
+        cmp_sim_ndf  = enforce_deterministic_mvyes_hazards(cmp_sim_ndf, obs_start_day = obs_start_day)
+        # For the palliative bias model, additionally enforce hazard of 0 the first two days someone is discharged from mv:yes
+        cmp_sim_ndf[cmp_sim_ndf$from == "2" & cmp_sim_ndf$to == "5" & 2 + cmp_sim_ndf$completed_mv_duration >= cmp_sim_ndf$tend + (obs_start_day - 1), "hazard"] = 0
+        cmp_sim_ndf[cmp_sim_ndf$from == "1" & cmp_sim_ndf$to == "5" & 1 + cmp_sim_ndf$completed_mv_duration >= cmp_sim_ndf$tend + (obs_start_day - 1), "hazard"] = 0
+
+        nlst[[i]] <- cbind(nlst[[i]], hazard_ratio = cmp_sim_ndf$hazard / ref_sim_ndf$hazard) # add hazard
+        nlst[[i]]
+      })
+
+      sim_haz <- do.call(cbind, lapply(nlst, function(df) df$hazard_ratio))
+      # NAs may occur in ratio if both hazards were 0
+      newdata$hr_lower <- apply(sim_haz, 1, quantile, probs = alpha / 2, na.rm = T)
+      newdata$hr_upper <- apply(sim_haz, 1, quantile, probs = 1 - alpha / 2, na.rm = T)
+
+      newdata
+      }
+  ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
+  ref_ndf = cmp_ndf = ndf
+  ref_ndf$hazard = predict(ref_model, newdata = ndf, type = "response") 
+  cmp_ndf$hazard = predict(cmp_model, newdata = ndf, type = "response") 
+
+  ref_ndf = enforce_deterministic_mvyes_hazards(ref_ndf, obs_start_day = obs_start_day)
+  cmp_ndf = enforce_deterministic_mvyes_hazards(cmp_ndf, obs_start_day = obs_start_day)
+  # For the palliative bias model, additionally enforce hazard of 0 the first two days someone is discharged from mv:yes
+  cmp_ndf[cmp_ndf$from == "2" & cmp_ndf$to == "5" & 2 + cmp_ndf$completed_mv_duration >= cmp_ndf$tend + (obs_start_day - 1), "hazard"] = 0
+  cmp_ndf[cmp_ndf$from == "1" & cmp_ndf$to == "5" & 1 + cmp_ndf$completed_mv_duration >= cmp_ndf$tend + (obs_start_day - 1), "hazard"] = 0
+
+  ndf = ndf |> 
+    dplyr::left_join(ref_ndf |> dplyr::select(transition, tend, hazard), by = c("transition", "tend")) |> 
+    dplyr::left_join(cmp_ndf |> dplyr::select(transition, tend, hazard), by = c("transition", "tend"), suffix = c("", "_cmp")) |> 
+    dplyr::mutate(hazard_ratio = hazard_cmp / hazard)
+
+  if (ci){
+    ndf = get_hazard_ci(ndf, ref_model, cmp_model, nsim, alpha)
+  }
+  return(ndf)
 }
