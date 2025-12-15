@@ -201,6 +201,7 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
   ) + 
   ylim(c(0, 2))
 plot_hr_from_3_pe2
+
 ggsave(
   filename = paste0(plot_dir, "hazard_ratio_from_3_pe2.png"), 
   plot = plot_hr_from_3_pe2,
