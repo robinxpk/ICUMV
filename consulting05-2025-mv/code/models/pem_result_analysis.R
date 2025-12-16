@@ -31,9 +31,9 @@ linesize = 0.8
 transition_labels <- c(
   "1->4" = "Hospital → Hospital Discharge",
   "1->5" = "Hospital → Death",
-  "2->1" = "ICU: No MV → Hospital",
-  "2->5" = "ICU: No MV → Death",
-  "3->2" = "ICU: MV → ICU: No MV",
+  "2->1" = "ICU: no MV → Hospital",
+  "2->5" = "ICU: no MV → Death",
+  "3->2" = "ICU: MV → ICU: no MV",
   "3->5" = "ICU: MV → Death"
 )
 plot_dir = "consulting05-2025-mv/images/model_fit/"
@@ -42,7 +42,6 @@ plot_settings = theme_bw() +
     panel.grid.major = element_line(color = "grey85"),
     panel.grid.minor = element_line(color = "grey95"),
     strip.background = element_rect(fill = "white"),
-    plot.title = element_text(size = 14, face = "bold"),
     legend.position = "bottom"
   )
 
@@ -122,7 +121,7 @@ ndf_usual <- pammtools::make_newdata(
   icu_id = as.factor(usual_icu_id),
   transition = unique(transition),
   tend = unique(tend),
-  completed_mv_duration = c(1, 2, 3, 5, 9, 16, 30) 
+  completed_mv_duration = c(5, 16, 30) 
 ) |> 
   # Following variables are actually wrong or disrupt the data
   dplyr::select(-transition_label, -has_completed_mv) |> 
@@ -162,8 +161,8 @@ hazards_mv_yes = plot_separate_df |>
   ggplot(aes(x = tend)) + 
 
   # Add CIs 
-  geom_rect(aes(xmin = tstart,
-                xmax = tend,
+  geom_rect(aes(xmin = tend,
+                xmax = tend + 1,
                 ymin = hazard_lower,
                 ymax = hazard_upper),
             fill = "blue", 
@@ -176,10 +175,8 @@ hazards_mv_yes = plot_separate_df |>
     size = linesize
   ) +
   labs(
-    x = "Time",
-    y = "Hazard",
-    title = "Transition-Specific Hazards",
-    subtitle = "Transition from ICU: MV"
+    x = "Day since ICU admission",
+    y = "Transition-specific hazard"
   ) +
 
   scale_color_manual(values = c(
@@ -191,11 +188,18 @@ hazards_mv_yes = plot_separate_df |>
   ylim(c(0, NA)) +   
 
   plot_settings + 
+  scale_x_continuous(
+    # Note: We model tend with smallest value of 1 while tstart has smallest value of 0
+    # Thus, day for after ICU admission is start + 4 bzw. tend + 3. Thus, we have +3 instead of 4.
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
 
   facet_wrap(~ transition, scales = "free_y", labeller = global_labeller)  
+hazards_mv_yes
 
 ggsave(
-  filename = paste0(plot_dir, "hazards_my_yes.png"), 
+  filename = paste0(plot_dir, "hazards_mv_yes.png"), 
   plot = hazards_mv_yes,
   device   = ragg::agg_png,   
   width    = save_width,              
@@ -208,7 +212,7 @@ hazards_mv_yes_emp = hazards_mv_yes +
   geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard")) 
 
 ggsave(
-  filename = paste0(plot_dir, "hazards_my_yes_empirical.png"), 
+  filename = paste0(plot_dir, "hazards_mv_yes_empirical.png"), 
   plot = hazards_mv_yes_emp,
   device   = ragg::agg_png,   
   width    = save_width,              
@@ -267,11 +271,10 @@ hazards_exturbation = plot_usual_df |>
     alpha = 0.7, size = linesize
   ) +
 
+
   labs(
     x = "Time",
     y = "Hazard",
-    title = "Hazard Functions for Fixed Values of completed MV duration",
-    subtitle = "Mode fit", 
     color = "Completed MV Duration",
     fill = "Completed MV Duration"
   ) +
@@ -293,11 +296,16 @@ hazards_exturbation = plot_usual_df |>
   scale_linetype_manual(
     values = c(
       "Model Fit" = 1,
-      "Empirical Hazard" = 4
+      "Empirical Hazard" = 1
     )
   ) +
 
   plot_settings + 
+
+  scale_x_continuous(
+    breaks = c(4, 20, 40, 60) - 4,
+    labels = function(x) x + 4
+  ) + 
   facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 2)
 
 ggsave(
@@ -361,7 +369,7 @@ state_occ_color_blind = ggplot(state_occup,
        aes(x = completed_mv_duration,
            y = probability,
            fill = state)) +
-  geom_col(width = 0.9) +
+  geom_col(width = .9) +
   geom_vline(xintercept = 4, colour = "black", alpha = 1, linewidth = 1) +
   coord_cartesian(ylim = c(0, 1)) +          # no more “removed rows” warning
   scale_x_continuous("Completed MV Duration") +
@@ -371,7 +379,7 @@ state_occ_color_blind = ggplot(state_occup,
     breaks = c("3", "2", "1", "4", "5"),      # legend order
     labels = c(
       "ICU:MV",
-      "ICU:No MV",
+      "ICU:no MV",
       "Hospital",
       "Discharge",
       "Death"
@@ -393,11 +401,7 @@ state_occ_color_blind = ggplot(state_occup,
     axis.title.x      = element_text(margin = margin(t = 8)),
     axis.title.y      = element_text(margin = margin(r = 8))
   )  + 
-  labs(
-    title = "State occupation probability [t = 57]",
-    subtitle = ""
-  )  + 
-plot_settings 
+  plot_settings 
 
 
 ggsave(

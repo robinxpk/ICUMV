@@ -145,6 +145,15 @@ load_data <- function(
             comment = "missing bmi"
         )
 
+    # 5) Too small BMIs
+    removed_patient <- patient |>
+        dplyr::filter(bmi <= 13) |>
+        add_to_be_removed(
+            df_base = removed_patient,
+            cause = "unrealistic",
+            comment = "bmi too small"
+        )
+
     # 6) Missing AII Score
     removed_patient <- patient |>
         dplyr::filter(is.na(apache_score)) |>
