@@ -939,3 +939,119 @@ plot_msm_smooth <- function(model,
   
   return(p)
 }
+
+
+
+### tensor interaction slice plot
+
+tensor_slice_plot <- function(model, 
+                                     mv_duration_value,
+                                     tend_range = NULL,
+                                     n_points = 100) {
+  
+  # define the four transitions with tensor interactions
+  transitions <- c("1->4", "1->5", "2->1", "2->5")
+  
+  # if tend_range not specified, use reasonable defaults
+  if (is.null(tend_range)) {
+    tend_range <- range(model$model$tend, na.rm = TRUE)
+  }
+  
+  # create sequence of tend values
+  tend_seq <- seq(tend_range[1], tend_range[2], length.out = n_points)
+  
+  # get a template row from the original data with median/mode values
+  template <- model$model[1, , drop = FALSE]
+  
+  # initialize list to store predictions for each transition
+  pred_list <- list()
+  
+  for (trans in transitions) {
+    
+    # create newdata by expanding template
+    newdata <- template[rep(1, n_points), ]
+    
+    # set the values we want to vary/fix
+    newdata$tend <- tend_seq
+    newdata$completed_mv_duration <- mv_duration_value
+    newdata$transition <- factor(trans, levels = levels(model$model$transition))
+    
+    # set transition indicators
+    newdata$trans_1_4 <- as.numeric(trans == "1->4")
+    newdata$trans_1_5 <- as.numeric(trans == "1->5")
+    newdata$trans_2_1 <- as.numeric(trans == "2->1")
+    newdata$trans_2_5 <- as.numeric(trans == "2->5")
+    
+    # predict
+    pred <- predict(model, 
+                   newdata = newdata, 
+                   type = "terms",
+                   se.fit = TRUE)
+    
+    # extract the relevant tensor interaction term
+    tensor_term <- paste0("ti(tend,completed_mv_duration):trans_", 
+                         gsub("->", "_", trans))
+    
+    if (tensor_term %in% colnames(pred$fit)) {
+      effect <- pred$fit[, tensor_term]
+      se <- pred$se.fit[, tensor_term]
+      
+      pred_list[[trans]] <- data.frame(
+        tend = tend_seq,
+        effect = effect,
+        se = se,
+        lower = effect - 1.96 * se,
+        upper = effect + 1.96 * se,
+        transition = trans
+      )
+    } else {
+      warning(paste("Tensor term", tensor_term, "not found in model"))
+    }
+  }
+  
+  # combine all predictions
+  plot_data <- bind_rows(pred_list)
+  
+  # rename transitions for plotting
+  transition_names <- c(
+    "1->4" = "Hospital → Hospital Discharge",
+    "1->5" = "Hospital → Death",
+    "2->1" = "ICU: No MV → Hospital",
+    "2->5" = "ICU: No MV → Death"
+  )
+  
+  plot_data$transition <- factor(
+    plot_data$transition,
+    levels = names(transition_names),
+    labels = transition_names
+  )
+  
+  # filter data to only show where tend > (completed_mv_duration - 4)
+  plot_data_filtered <- plot_data %>%
+    filter(tend > (mv_duration_value - 4))
+  
+  # plot
+  p <- ggplot(plot_data_filtered, aes(x = tend, y = effect)) +
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, fill = "blue") +
+    geom_line(color = "blue", size = 1) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
+    facet_wrap(~ transition, ncol = 2) +
+    scale_x_continuous(limits = c(0, NA)) +
+    labs(
+      title = "Tensor Interaction between Time (tend) and Completed MV Duration",
+      subtitle = paste0("Completed MV Duration = ", mv_duration_value),
+      x = "Time (tend)",
+      y = "Partial Effect (log-odds)"
+    ) +
+    theme_bw(base_size = 12) +
+    theme(
+      panel.grid.major = element_line(color = "grey85"),
+      panel.grid.minor = element_line(color = "grey95"),
+      strip.background = element_rect(fill = "white"),
+      plot.title = element_text(size = 14, face = "bold"),
+      legend.position = "bottom"
+  )
+  
+  return(p)
+}
+
