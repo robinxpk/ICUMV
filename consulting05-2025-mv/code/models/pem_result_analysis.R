@@ -161,13 +161,19 @@ hazards_mv_yes = plot_separate_df |>
   ggplot(aes(x = tend)) + 
 
   # Add CIs 
-  geom_rect(aes(xmin = tend,
-                xmax = tend + 1,
-                ymin = hazard_lower,
-                ymax = hazard_upper),
-            fill = "blue", 
-            alpha = 0.15,
-            colour = NA) +
+  geom_rect(
+    # Here, need to adjust data frame to not have the ribbon move beyond day 60. 
+    # Reason for this behavior is the construction based on tend + 1. 
+    data = plot_separate_df |> dplyr::filter(!tend == 60 - 3) |>dplyr::filter(grepl("3->", transition)), 
+    aes(
+      xmin = tend,
+      xmax = tend + 1,
+      ymin = hazard_lower,
+      ymax = hazard_upper
+    ),
+    fill = "blue", 
+    alpha = 0.15,
+    colour = NA) +
 
   # Stepwise hazard
   geom_step(
