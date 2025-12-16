@@ -181,7 +181,7 @@ hazards_mv_yes = plot_separate_df |>
     size = linesize
   ) +
   labs(
-    x = "Day since ICU admission",
+    x = "Days since ICU admission",
     y = "Transition-specific hazard"
   ) +
 
@@ -257,14 +257,15 @@ hazards_exturbation = plot_usual_df |>
 
   ggplot(aes(x = tend)) +
   geom_rect(
-    data = plot_usual_df |> dplyr::filter(!grepl("3->", transition)), 
-    aes(xmin = tstart,
-                xmax = tend,
-                ymin = hazard_lower,
-                ymax = hazard_upper,
-                fill = as.factor(completed_mv_duration)),      # e.g. completed MV duration
-            alpha = 0.15,
-            colour = NA) + 
+    data = plot_usual_df |> dplyr::filter(!tend == 60 - 3) |>dplyr::filter(!grepl("3->", transition)), 
+    aes(
+      xmin = tend,
+      xmax = tend + 1,
+      ymin = hazard_lower,
+      ymax = hazard_upper,
+      fill = as.factor(completed_mv_duration)),      # e.g. completed MV duration
+    alpha = 0.15,
+    colour = NA) + 
 
   # geom_step(
   #   aes(y = ghost_hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration),
@@ -279,7 +280,7 @@ hazards_exturbation = plot_usual_df |>
 
 
   labs(
-    x = "Time",
+    x = "Days since ICU admission",
     y = "Hazard",
     color = "Completed MV Duration",
     fill = "Completed MV Duration"
@@ -309,8 +310,10 @@ hazards_exturbation = plot_usual_df |>
   plot_settings + 
 
   scale_x_continuous(
-    breaks = c(4, 20, 40, 60) - 4,
-    labels = function(x) x + 4
+    # Note: We model tend with smallest value of 1 while tstart has smallest value of 0
+    # Thus, day for after ICU admission is start + 4 bzw. tend + 3. Thus, we have +3 instead of 4.
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
   ) + 
   facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 2)
 
@@ -379,7 +382,7 @@ state_occ_color_blind = ggplot(state_occup,
   geom_vline(xintercept = 4, colour = "black", alpha = 1, linewidth = 1) +
   coord_cartesian(ylim = c(0, 1)) +          # no more “removed rows” warning
   scale_x_continuous("Completed MV Duration") +
-  scale_y_continuous("State occupation probability") +
+  scale_y_continuous("State occupancy probability") +
   scale_fill_manual(
     name   = NULL,                            # legend title
     breaks = c("3", "2", "1", "4", "5"),      # legend order
@@ -403,9 +406,7 @@ state_occ_color_blind = ggplot(state_occup,
     legend.position   = "bottom",
     legend.box        = "horizontal",
     panel.grid.major  = element_line(colour = "grey85", linewidth = 0.4),
-    panel.grid.minor  = element_blank(),
-    axis.title.x      = element_text(margin = margin(t = 8)),
-    axis.title.y      = element_text(margin = margin(r = 8))
+    panel.grid.minor  = element_blank()
   )  + 
   plot_settings 
 

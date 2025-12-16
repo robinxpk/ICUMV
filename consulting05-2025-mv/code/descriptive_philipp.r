@@ -1753,6 +1753,9 @@ ggsave(
 #####################################
 ### tensor interaction slice plot ###
 #####################################
+model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+mdl <- readRDS(model_mgcv_filename)
+
 
 tensor_slice_5 <- tensor_slice_plot(mdl, mv_duration_value = 5)
 tensor_slice_5
