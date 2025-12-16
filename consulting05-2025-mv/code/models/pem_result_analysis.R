@@ -181,7 +181,7 @@ hazards_mv_yes = plot_separate_df |>
     size = linesize
   ) +
   labs(
-    x = "Days since ICU admission",
+    x = "Days after ICU admission",
     y = "Transition-specific hazard"
   ) +
 
@@ -280,7 +280,7 @@ hazards_exturbation = plot_usual_df |>
 
 
   labs(
-    x = "Days since ICU admission",
+    x = "Days after ICU admission",
     y = "Hazard",
     color = "Completed MV Duration",
     fill = "Completed MV Duration"
@@ -328,8 +328,89 @@ ggsave(
 )
 
 
-hazards_exturbation_emp = hazards_exturbation + 
-  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard", lty = "Empirical Hazard")) 
+
+
+hazards_exturbation_emp = plot_usual_df |>
+  dplyr::mutate(
+    transition= factor(
+      transition,
+      levels = c(
+        "3->2",
+        "3->5",
+        "2->1",
+        "2->5",
+        "1->4",
+        "1->5"
+      )
+    )
+  )  |> 
+  dplyr::filter(!grepl("3->", transition), completed_mv_duration != 30) |> 
+
+  # dplyr::filter(!grepl("3->", transition)) |> 
+
+  ggplot(aes(x = tend)) +
+  geom_rect(
+    data = plot_usual_df |> dplyr::filter(!tend == 60 - 3, !grepl("3->", transition), completed_mv_duration != 30), 
+    aes(
+      xmin = tend,
+      xmax = tend + 1,
+      ymin = hazard_lower,
+      ymax = hazard_upper,
+      fill = as.factor(completed_mv_duration)),      # e.g. completed MV duration
+    alpha = 0.15,
+    colour = NA) + 
+
+  # geom_step(
+  #   aes(y = ghost_hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration),
+  #   linetype = 2, alpha = 0.7, size = linesize
+  # ) +
+
+  # Hazards for each realisation of completed_mv_duration
+  geom_step(
+    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model Fit"),
+    alpha = 0.7, size = linesize
+  ) +
+
+  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard", lty = "Empirical Hazard")) + 
+
+
+  labs(
+    x = "Days after ICU admission",
+    y = "Hazard",
+    color = "Completed MV Duration",
+    fill = "Completed MV Duration"
+  ) +
+
+  # scale_color_manual(
+  #   values = c(
+  #     "1" = "blue",
+  #     "13" = "purple",
+  #     "30" = "red"
+  #   )
+  # ) +
+  # scale_fill_manual(
+  #   values = c(
+  #     "1" = "blue",
+  #     "13" = "purple",
+  #     "30" = "red"
+  #   )
+  # ) +
+  scale_linetype_manual(
+    values = c(
+      "Model Fit" = 1,
+      "Empirical Hazard" = 1
+    )
+  ) +
+
+  plot_settings + 
+
+  scale_x_continuous(
+    # Note: We model tend with smallest value of 1 while tstart has smallest value of 0
+    # Thus, day for after ICU admission is start + 4 bzw. tend + 3. Thus, we have +3 instead of 4.
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
+  facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 2)
 
 ggsave(
   filename = paste0(plot_dir, "hazards_exturbation_emp.png"), 
