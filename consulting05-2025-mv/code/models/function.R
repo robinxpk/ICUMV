@@ -1372,3 +1372,59 @@ get_hazard_ratios = function(ndf, ref_model, cmp_model, ci = FALSE, nsim = 100, 
   }
   return(ndf)
 }
+
+
+
+
+
+
+
+##### Plot
+
+get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, mv_yes_state_idx = 3, mv_no_state_idx = 2, initial_state_dist = c(0, 0, 0, 0, 0)){
+  initial_state_dist[mv_yes_state_idx] = 1
+  diag_transition_matrix = get_named_transition_matrix(transitions)
+
+  ndf$hazard = predict(mdl, type="response", newdata = ndf)
+
+  ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
+  ndf = enforce_deterministic_mvyes_hazards(ndf, obs_start_day = obs_start_day)
+
+  ndf = ndf |> 
+    dplyr::group_by(
+        age, apache_score, bmi, year, primary_diagnosis, admission_type, sex,  
+        n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, 
+        completed_mv_duration, transition
+    ) |>
+    dplyr::arrange(
+        age, apache_score, bmi, year, year, primary_diagnosis, admission_type, sex,  
+        n_days_oral_nutrition_d1_4, n_days_low_protein_intake_d1_4, n_days_low_calorie_intake_d1_4, n_days_propofol_d1_4, 
+        completed_mv_duration, transition, tend
+    ) 
+  
+    ndf = ndf |> dplyr::ungroup(transition) |> dplyr::mutate(trans_prob = NA)
+    # List of hazards matrices at each time for each grouping factor
+    hazard_matrix_list =  ndf |> 
+      dplyr::group_map(.f = ~ get_transition_matrices(data = .x, diag_transition_matrix = diag_transition_matrix, tend_min = min(ndf$tend), tend_max = max(ndf$tend), grp = .y))
+
+    trans_probs_at_fixed_t = list()
+    state_dist_at_t = list()
+    for (group_idx in unique(dplyr::group_indices(ndf))) {
+      hazard_matrices = hazard_matrix_list[[group_idx]]
+      trans_probs = Reduce("%*%", hazard_matrices, accumulate = TRUE)
+
+      # NOTE! Hier ist der group_idx die completed_mv_duration, NICHT time
+      trans_probs_at_fixed_t[[as.character(group_idx)]] = trans_probs[[t]] 
+      
+      # If completed_mv_duration is shorter than the day we start our analysis, 
+      # a patient ist no longer in state mv:yes, i.e. in this case, the inital state distribution is c(0, 1, 0, 0, 0)
+      init_state = initial_state_dist
+      if (group_idx <= (obs_start_day - 1)) {
+        init_state[mv_yes_state_idx] = 0
+        init_state[mv_no_state_idx] = 1
+      }
+      state_dist_at_t[[as.character(group_idx)]] = init_state %*% trans_probs[[t]]
+    }
+
+    return(do.call(rbind, state_dist_at_t) |> as.data.frame() |> dplyr::mutate(completed_mv_duration = dplyr::row_number()))
+}

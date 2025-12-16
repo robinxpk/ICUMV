@@ -948,6 +948,12 @@ load_data <- function(
             daily,
             by = "study_id",
             suffix = c("", "_daily")
+        ) |> 
+        dplyr::mutate(
+            n_days_low_calorie_intake_d1_4 = as.factor(n_days_low_calorie_intake_d1_4),
+            n_days_propofol_d1_4 = as.factor(n_days_propofol_d1_4),
+            n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
+            n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
         )
     # dplyr::full_join(
     #     daily,
