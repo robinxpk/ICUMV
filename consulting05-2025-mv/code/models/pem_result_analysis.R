@@ -234,10 +234,10 @@ hazards_exturbation = plot_usual_df |>
       transition,
       levels = c(
         "3->2",
-        "2->1",
-        "1->4",
         "3->5",
+        "2->1",
         "2->5",
+        "1->4",
         "1->5"
       )
     )
