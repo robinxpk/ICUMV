@@ -29,7 +29,7 @@ patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") |>
   )
 
 # define directory to save plots there
-plot_dir <- "consulting05-2025-mv/results/plots/"
+plot_dir <- "consulting05-2025-mv/images/philipp/"
 
 ### general descriptive plots ###
 # location
@@ -240,6 +240,9 @@ ggplot(patient, aes(x = bmi, fill = has_died)) +
     ) + 
     theme_minimal()
 
+patient |> filter(bmi <= 13) |> nrow()
+patient |> filter(bmi > 70) |> nrow()
+
 # primary diagnosis
 bar_primary <- ggplot(patient, aes(x = primary_diagnosis)) + 
   geom_bar(aes(y = after_stat(count/sum(count) * 100))) + 
@@ -247,7 +250,7 @@ bar_primary <- ggplot(patient, aes(x = primary_diagnosis)) +
   scale_x_discrete(labels = c(
     "respiratory" = "Respiratory", 
     "sepsis" = "Sepsis", 
-    "cardi-vascular" = "Cardiovascular", 
+    "cardio-vascular" = "Cardiovascular", 
     "orthopedic/trauma" = "Orthopedic/Trauma", 
     "gastrointestinal" = "Gastrointestinal", 
     "neurologic" = "Neurologic", 
@@ -1741,6 +1744,154 @@ ggsave(
   plot = smooth_tend,
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = 10.5,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+#####################################
+### tensor interaction slice plot ###
+#####################################
+
+tensor_slice_5 <- tensor_slice_plot(mdl, mv_duration_value = 5)
+tensor_slice_5
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_5.png"), 
+  plot = tensor_slice_5,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_10 <- tensor_slice_plot(mdl, mv_duration_value = 10)
+tensor_slice_10
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_10.png"), 
+  plot = tensor_slice_10,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_15 <- tensor_slice_plot(mdl, mv_duration_value = 15)
+tensor_slice_15
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_15.png"), 
+  plot = tensor_slice_15,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_20 <- tensor_slice_plot(mdl, mv_duration_value = 20)
+tensor_slice_20
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_20.png"), 
+  plot = tensor_slice_20,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_25 <- tensor_slice_plot(mdl, mv_duration_value = 25)
+tensor_slice_25
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_25.png"), 
+  plot = tensor_slice_25,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_30 <- tensor_slice_plot(mdl, mv_duration_value = 30)
+tensor_slice_30
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_30.png"), 
+  plot = tensor_slice_30,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_35 <- tensor_slice_plot(mdl, mv_duration_value = 35)
+tensor_slice_35
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_35.png"), 
+  plot = tensor_slice_35,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_40 <- tensor_slice_plot(mdl, mv_duration_value = 40)
+tensor_slice_40
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_40.png"), 
+  plot = tensor_slice_40,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_45 <- tensor_slice_plot(mdl, mv_duration_value = 45)
+tensor_slice_45
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_45.png"), 
+  plot = tensor_slice_45,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_50 <- tensor_slice_plot(mdl, mv_duration_value = 50)
+tensor_slice_50
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_50.png"), 
+  plot = tensor_slice_50,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_55 <- tensor_slice_plot(mdl, mv_duration_value = 55)
+tensor_slice_55
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_55.png"), 
+  plot = tensor_slice_55,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
   height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
