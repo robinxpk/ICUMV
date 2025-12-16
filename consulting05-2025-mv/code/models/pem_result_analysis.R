@@ -23,6 +23,10 @@ model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 mdl = readRDS(model_mgcv_filename)
 
 # Specify plot-settings
+save_width    = 12              # inches (make this larger for more panels)
+save_height   = 8               # inches
+save_units    = "in"
+save_dpi      = 400              # 300–600 is typical for print
 linesize = 0.8
 transition_labels <- c(
   "1->4" = "Hospital → Hospital Discharge",
@@ -40,7 +44,7 @@ plot_settings = theme_bw() +
     strip.background = element_rect(fill = "white"),
     plot.title = element_text(size = 14, face = "bold"),
     legend.position = "bottom"
-  ) 
+  )
 
 global_labeller <- labeller(transition = transition_labels)
 
@@ -118,7 +122,7 @@ ndf_usual <- pammtools::make_newdata(
   icu_id = as.factor(usual_icu_id),
   transition = unique(transition),
   tend = unique(tend),
-  completed_mv_duration = c(2, 30) 
+  completed_mv_duration = c(1, 2, 3, 5, 9, 16, 30) 
 ) |> 
   # Following variables are actually wrong or disrupt the data
   dplyr::select(-transition_label, -has_completed_mv) |> 
@@ -146,13 +150,12 @@ plot_separate_df = get_plot_df(
   mdl = mdl, 
   transitions = unique(ped$transition), 
   ci_hazard = TRUE, 
-  ci_trans = FALSE,
-  # nsim = 1000, 
-  nsim = 10, 
+  nsim = 1000, 
+  # nsim = 10, 
   alpha = 0.05
 )
 
-mv_yes_hazards = plot_separate_df |> 
+hazards_mv_yes = plot_separate_df |> 
   # Reduce to states of inturbation
   dplyr::filter(grepl("3->", transition)) |> 
 
@@ -169,8 +172,7 @@ mv_yes_hazards = plot_separate_df |>
 
   # Stepwise hazard
   geom_step(
-    aes(y = hazard),
-    color = "blue",
+    aes(y = hazard, color = "Model Fit"),
     size = linesize
   ) +
   labs(
@@ -180,13 +182,40 @@ mv_yes_hazards = plot_separate_df |>
     subtitle = "Transition from ICU: MV"
   ) +
 
+  scale_color_manual(values = c(
+    "Model Fit" = "blue",
+    "Empirical Hazard" = "black"
+  ), name = "Line") +
+
+
+  ylim(c(0, NA)) +   
+
   plot_settings + 
 
   facet_wrap(~ transition, scales = "free_y", labeller = global_labeller)  
 
-mv_yes_hazards + 
-  geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz)) 
+ggsave(
+  filename = paste0(plot_dir, "hazards_my_yes.png"), 
+  plot = hazards_mv_yes,
+  device   = ragg::agg_png,   
+  width    = save_width,              
+  height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
+)
 
+hazards_mv_yes_emp = hazards_mv_yes + 
+  geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard")) 
+
+ggsave(
+  filename = paste0(plot_dir, "hazards_my_yes_empirical.png"), 
+  plot = hazards_mv_yes_emp,
+  device   = ragg::agg_png,   
+  width    = save_width,              
+  height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
+)
 
 # 2) Hazards given fixed completed MV duration
 plot_usual_df = get_plot_df(
@@ -194,13 +223,12 @@ plot_usual_df = get_plot_df(
   mdl = mdl, 
   transitions = unique(ped$transition), 
   ci_hazard = TRUE, 
-  ci_trans = TRUE,
-  # nsim = 1000, 
-  nsim = 10, 
+  nsim = 1000, 
+  # nsim = 10, 
   alpha = 0.05
 )
 
-plot_usual_df |>
+hazards_exturbation = plot_usual_df |>
   dplyr::mutate(
     transition= factor(
       transition,
@@ -215,7 +243,7 @@ plot_usual_df |>
     )
   )  |> 
 
-  dplyr::filter(!grepl("3->", transition)) |> 
+  # dplyr::filter(!grepl("3->", transition)) |> 
 
   ggplot(aes(x = tend)) +
   geom_rect(
@@ -228,15 +256,15 @@ plot_usual_df |>
             alpha = 0.15,
             colour = NA) + 
 
-  geom_step(
-    aes(y = ghost_hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration),
-    linetype = 2, alpha = 0.7, size = linesize
-  ) +
+  # geom_step(
+  #   aes(y = ghost_hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration),
+  #   linetype = 2, alpha = 0.7, size = linesize
+  # ) +
 
   # Hazards for each realisation of completed_mv_duration
   geom_step(
-    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration),
-    linetype = 1, alpha = 0.7, size = linesize
+    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model Fit"),
+    alpha = 0.7, size = linesize
   ) +
 
   labs(
@@ -248,29 +276,53 @@ plot_usual_df |>
     fill = "Completed MV Duration"
   ) +
 
-  scale_color_manual(values = c(
-    "2" = "blue",
-    "30" = "red"
-  )) +
-
-  scale_fill_manual(values = c(
-    "2" = "blue",
-    "30" = "red"
-  )) +
+  # scale_color_manual(
+  #   values = c(
+  #     "1" = "blue",
+  #     "13" = "purple",
+  #     "30" = "red"
+  #   )
+  # ) +
+  # scale_fill_manual(
+  #   values = c(
+  #     "1" = "blue",
+  #     "13" = "purple",
+  #     "30" = "red"
+  #   )
+  # ) +
+  scale_linetype_manual(
+    values = c(
+      "Model Fit" = 1,
+      "Empirical Hazard" = 4
+    )
+  ) +
 
   plot_settings + 
   facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 2)
 
 ggsave(
-  filename = paste0(plot_dir, "haz_usual.png"), 
-  plot = haz_usual,
+  filename = paste0(plot_dir, "hazards_exturbation.png"), 
+  plot = hazards_exturbation,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 12,              # inches (make this larger for more panels)
-  height   = 8,               # inches
-  units    = "in",
-  dpi      = 400              # 300–600 is typical for print
+  width    = save_width,              
+  height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
 )
 
+
+hazards_exturbation_emp = hazards_exturbation + 
+  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard", lty = "Empirical Hazard")) 
+
+ggsave(
+  filename = paste0(plot_dir, "hazards_exturbation_emp.png"), 
+  plot = hazards_exturbation_emp,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = save_width,              
+  height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
+)
 
 ### cond probs plot
 ndf_pplot <- pammtools::make_newdata(
@@ -346,17 +398,19 @@ state_occ_color_blind = ggplot(state_occup,
     subtitle = ""
   )  + 
 plot_settings 
-state_occ_color_blind
+
 
 ggsave(
-  filename = paste0(plot_dir, "state_occup.png"), 
+  filename = paste0(plot_dir, "state_occupancy.png"), 
   plot = state_occ_color_blind,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 11.5,              # inches (make this larger for more panels)
-  height   = 4.8,               # inches
-  units    = "in",
-  dpi      = 400              # 300–600 is typical for print
+  width    = save_width,              
+  height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
 )
+
+
 
 ##### ---- Things to remove
 
