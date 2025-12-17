@@ -22,6 +22,10 @@ ped <- create_ped_data(patient_transitions)
 model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 mdl = readRDS(model_mgcv_filename)
 
+# Load palliative extubation model
+model_mgcv_pe2_filename = "consulting05-2025-mv/code/models/dumps/model_mgcv_palliative_bias_2d.Rds"
+mdl_pe2 = readRDS(file = model_mgcv_pe2_filename)
+
 # Specify plot-settings
 plot_colors = c( "cornflowerblue", "darkgoldenrod",  "darkmagenta" )
 save_width    = 12              # inches (make this larger for more panels)
@@ -39,8 +43,8 @@ transition_labels <- c(
   # used in 3d plot:
   "ti(tend,completed_mv_duration):trans_1_4" = "Hospital → Hospital Discharge",
   "ti(tend,completed_mv_duration):trans_1_5" = "Hospital → Death",
-  "ti(tend,completed_mv_duration):trans_2_1" = "ICU: No MV → Hospital",
-  "ti(tend,completed_mv_duration):trans_2_5" = "ICU: No MV → Death"
+  "ti(tend,completed_mv_duration):trans_2_1" = "ICU: no MV → Hospital",
+  "ti(tend,completed_mv_duration):trans_2_5" = "ICU: no MV → Death"
 )
 plot_dir = "consulting05-2025-mv/images/model_fit/"
 plot_settings = theme_bw() +
@@ -650,10 +654,12 @@ ggsave(
 
 
 
-
+##########################################################################
 # Plot Tensor Effect of time and completed_mv_duration on linear predictor
+##########################################################################
 
 # The below was written with the help of ChatGPT 5, all code and outputs have been verified for correctness
+
 # ---------------------------------------------------------
 # 1. Identify the tensor smooth names
 # ---------------------------------------------------------
@@ -729,7 +735,6 @@ plot_tensor = ggplot(df_plot, aes(x = tend,
     strip.text = element_text(face = "bold"),
     legend.position = "right"
   )
-plot_tensor
 
 ggsave(
   filename = paste0(plot_dir, "linear_predictor_tensor.png"),  # used to be "pem_result_3d_plot.png"
@@ -737,6 +742,77 @@ ggsave(
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = save_width,              
   height   = save_width,  # make square
+  units    = save_units,
+  dpi      = save_dpi     
+)
+
+
+
+#################################################################
+# Palliative Extubation: Plot Hazard Ratio 2d (only from ICU: MV)
+#################################################################
+
+# The below was written with the help of ChatGPT 5, all code and outputs have been verified for correctness
+
+### SAME AS MAIN RESULT ANALYSIS, GLOBAL MEAN / MEDIAN
+ndf_hr_from_3 = ped |> pammtools::make_newdata(
+  icu_id = c(usual_icu_id),
+  completed_mv_duration = c(0),
+  transition = unique(transition),
+  tend = unique(tend)
+) |> 
+# Following variables are actually wrong or disrupt the data
+dplyr::select(-transition_label, -has_completed_mv) |> 
+dplyr::mutate(
+  trans_1_4 = as.numeric(transition == "1->4"),
+  trans_1_5 = as.numeric(transition == "1->5"),
+  trans_2_1 = as.numeric(transition == "2->1"),
+  trans_2_5 = as.numeric(transition == "2->5")
+) |>
+dplyr::filter(grepl("3->", transition))
+
+ndf_hr_from_3$haz = predict(mdl, newdata = ndf_hr_from_3, type = "response")
+ndf_hr_from_3$haz_pe2 = predict(mdl_pe2, newdata = ndf_hr_from_3, type = "response")
+ndf_hr_from_3$hr = ndf_hr_from_3$haz_pe2 / ndf_hr_from_3$haz
+
+plot_hr_from_3_pe2 = ndf_hr_from_3 |> 
+  ggplot(aes(x = tend)) +
+  
+  # Red reference line at HR = 1
+  geom_hline(yintercept = 1, color = "red", size = 1) +
+  geom_vline(xintercept = max(ndf_hr_from_3$completed_mv_duration - 3)) + 
+  
+  # Stepwise hazard ratio curve
+  geom_step(aes(y = hr), color = "black", size = 1) +
+  
+  # Facet by transition if you want separate panels:
+  facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
+  
+  # Axes labels
+  labs(
+    x = "Days after ICU admission",  # TODO: start x axis at 4
+    y = "Hazard Ratio",
+    title = "Hazard Ratio Over Time",
+    subtitle = "Bias-Corrected vs Original Multi-State Model"
+  ) +
+  
+  # Theme adjustments for white background + light grey grid
+  theme_bw() +
+  theme(
+    panel.grid.major = element_line(color = "grey85"),
+    panel.grid.minor = element_line(color = "grey95"),
+    strip.background = element_rect(fill = "white"),
+    plot.title = element_text(size = 14, face = "bold")
+  ) + 
+  ylim(c(0, 2))
+plot_hr_from_3_pe2
+
+ggsave(
+  filename = paste0(plot_dir, "hazard_ratio_from_3_pe2.png"), 
+  plot = plot_hr_from_3_pe2,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = save_width,              
+  height   = save_height,               
   units    = save_units,
   dpi      = save_dpi     
 )
