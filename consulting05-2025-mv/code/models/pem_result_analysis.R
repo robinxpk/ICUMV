@@ -23,6 +23,7 @@ model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 mdl = readRDS(model_mgcv_filename)
 
 # Specify plot-settings
+plot_colors = c( "cornflowerblue", "darkgoldenrod",  "darkmagenta" )
 save_width    = 12              # inches (make this larger for more panels)
 save_height   = 8               # inches
 save_units    = "in"
@@ -171,25 +172,20 @@ hazards_mv_yes = plot_separate_df |>
       ymin = hazard_lower,
       ymax = hazard_upper
     ),
-    fill = "blue", 
+    fill = plot_colors[1], 
     alpha = 0.15,
     colour = NA) +
 
   # Stepwise hazard
   geom_step(
-    aes(y = hazard, color = "Model Fit"),
-    size = linesize
+    aes(y = hazard),   # 
+    color = plot_colors[1], 
+    linewidth= linesize
   ) +
   labs(
     x = "Days after ICU admission",
     y = "Transition-specific hazard"
   ) +
-
-  scale_color_manual(values = c(
-    "Model Fit" = "blue",
-    "Empirical Hazard" = "black"
-  ), name = "Line") +
-
 
   ylim(c(0, NA)) +   
 
@@ -202,7 +198,6 @@ hazards_mv_yes = plot_separate_df |>
   ) + 
 
   facet_wrap(~ transition, scales = "free_y", labeller = global_labeller)  
-hazards_mv_yes
 
 ggsave(
   filename = paste0(plot_dir, "hazards_mv_yes.png"), 
@@ -214,8 +209,57 @@ ggsave(
   dpi      = save_dpi     
 )
 
-hazards_mv_yes_emp = hazards_mv_yes + 
-  geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard")) 
+hazards_mv_yes_emp = plot_separate_df |> 
+  # Reduce to states of inturbation
+  dplyr::filter(grepl("3->", transition)) |> 
+
+  ggplot(aes(x = tend)) + 
+
+  # Add CIs 
+  geom_rect(
+    # Here, need to adjust data frame to not have the ribbon move beyond day 60. 
+    # Reason for this behavior is the construction based on tend + 1. 
+    data = plot_separate_df |> dplyr::filter(!tend == 60 - 3) |>dplyr::filter(grepl("3->", transition)), 
+    aes(
+      xmin = tend,
+      xmax = tend + 1,
+      ymin = hazard_lower,
+      ymax = hazard_upper
+    ),
+    fill = plot_colors[1], 
+    alpha = 0.15,
+    colour = NA) +
+
+  # Stepwise hazard
+  geom_step(
+    aes(y = hazard, lty = "Model Fit"),   # 
+    color = plot_colors[1], 
+    linewidth= linesize
+  ) +
+  geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz, lty = "Empirical Hazard"), color = "black") +
+  labs(
+    x = "Days after ICU admission",
+    y = "Transition-specific hazard"
+  ) +
+
+  ylim(c(0, NA)) +   
+  scale_linetype_manual(
+    values = c(
+      "Model Fit" = 2,
+      "Empirical Hazard" = 1
+    ),
+    name = "Line"
+  ) +
+
+  plot_settings + 
+  scale_x_continuous(
+    # Note: We model tend with smallest value of 1 while tstart has smallest value of 0
+    # Thus, day for after ICU admission is start + 4 bzw. tend + 3. Thus, we have +3 instead of 4.
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
+
+  facet_wrap(~ transition, scales = "free_y", labeller = global_labeller)  
 
 ggsave(
   filename = paste0(plot_dir, "hazards_mv_yes_empirical.png"), 
@@ -274,8 +318,8 @@ hazards_exturbation = plot_usual_df |>
 
   # Hazards for each realisation of completed_mv_duration
   geom_step(
-    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model Fit"),
-    alpha = 0.7, size = linesize
+    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration),
+    alpha = 0.7, linewidth = linesize
   ) +
 
 
@@ -286,26 +330,18 @@ hazards_exturbation = plot_usual_df |>
     fill = "Completed MV Duration"
   ) +
 
-  # scale_color_manual(
-  #   values = c(
-  #     "1" = "blue",
-  #     "13" = "purple",
-  #     "30" = "red"
-  #   )
-  # ) +
-  # scale_fill_manual(
-  #   values = c(
-  #     "1" = "blue",
-  #     "13" = "purple",
-  #     "30" = "red"
-  #   )
-  # ) +
-  scale_linetype_manual(
-    values = c(
-      "Model Fit" = 1,
-      "Empirical Hazard" = 1
-    )
+  scale_color_manual(
+    values = setNames(plot_colors, c("5", "16", "30"))
   ) +
+  scale_fill_manual(
+    values = setNames(plot_colors, c("5", "16", "30"))
+  ) +
+  # scale_linetype_manual(
+  #   values = c(
+  #     "Model Fit" = 1,
+  #     "Empirical Hazard" = 1
+  #   )
+  # ) +
 
   plot_settings + 
 
@@ -368,10 +404,10 @@ hazards_exturbation_emp = plot_usual_df |>
   # Hazards for each realisation of completed_mv_duration
   geom_step(
     aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model Fit"),
-    alpha = 0.7, size = linesize
+    alpha = 0.7, linewidth = linesize
   ) +
 
-  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, color = "Empirical Hazard", lty = "Empirical Hazard")) + 
+  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, lty = "Empirical Hazard"), color = "black") + 
 
 
   labs(
@@ -381,25 +417,18 @@ hazards_exturbation_emp = plot_usual_df |>
     fill = "Completed MV Duration"
   ) +
 
-  # scale_color_manual(
-  #   values = c(
-  #     "1" = "blue",
-  #     "13" = "purple",
-  #     "30" = "red"
-  #   )
-  # ) +
-  # scale_fill_manual(
-  #   values = c(
-  #     "1" = "blue",
-  #     "13" = "purple",
-  #     "30" = "red"
-  #   )
-  # ) +
+  scale_color_manual(
+    values = setNames(plot_colors, c("5", "16", "30"))
+  ) +
+  scale_fill_manual(
+    values = setNames(plot_colors, c("5", "16", "30"))
+  ) + 
   scale_linetype_manual(
     values = c(
-      "Model Fit" = 1,
+      "Model Fit" = 2,
       "Empirical Hazard" = 1
-    )
+    ),
+    name = "Line"
   ) +
 
   plot_settings + 
@@ -441,6 +470,7 @@ ndf_pplot <- pammtools::make_newdata(
   )
 
 distr = get_state_prob_at_t(t = 57, ndf = ndf_pplot, mdl = mdl, transitions = unique(ped$transition))
+state_order = c("4", "2", "1", "5", "3")
 
 state_occup <- distr |>
   pivot_longer(
@@ -448,38 +478,41 @@ state_occup <- distr |>
     names_to  = "state",
     values_to = "probability"
   ) |>
-  # stacking order bottom -> top:
-  # 3 (ICU:MV), 5 (Death), 4 (Discharge), 1 (Hospital), 2 (ICU:No MV)
-  mutate(
+  # Merge state 2 and 1 into one state "no MV"
+  dplyr::mutate(
+    state = dplyr::case_when(
+      state == "2" ~ "2",
+      state == "1" ~ "2",
+      TRUE ~ state
+  ),
     state = factor(state,
-                   levels = c("3", "2", "1", "4", "5"))
-  )
+                   levels = state_order) 
+  ) 
 
-state_occ_color_blind = ggplot(state_occup,
+state_occ_color_blind = state_occup |> 
+  ggplot(
        aes(x = completed_mv_duration,
            y = probability,
            fill = state)) +
-  geom_col(width = .9) +
+  geom_col(width = .9, color = "black") +
   geom_vline(xintercept = 4, colour = "black", alpha = 1, linewidth = 1) +
   coord_cartesian(ylim = c(0, 1)) +          # no more “removed rows” warning
-  scale_x_continuous("Completed MV Duration") +
-  scale_y_continuous("State occupancy probability") +
+  scale_x_continuous("Completed MV Duration in Days") +
+  scale_y_continuous("State Occupancy Probability") +
   scale_fill_manual(
     name   = NULL,                            # legend title
-    breaks = c("3", "2", "1", "4", "5"),      # legend order
+    breaks = c("3", "2", "4", "5"),      # legend order
     labels = c(
       "ICU:MV",
-      "ICU:no MV",
-      "Hospital",
+      "No MV",
       "Discharge",
       "Death"
     ),
     values = c(
-    "3" = "#E69F00",  # ICU: MV
-    "2" = "#0072B2",  # ICU: No MV
-    "1" = "#D55E00",  # Hospital
-    "4" = "#009E73",  # Discharge
-    "5" = "#CC79A7"   # Death
+    "3" = "darkgreen",  # ICU: MV
+    "2" = "cornflowerblue",  # ICU: No MV
+    "4" = "darkgoldenrod",  # Discharge
+    "5" = "darkmagenta"   # Death
     )
   ) +
   theme_minimal(base_size = 13) +
