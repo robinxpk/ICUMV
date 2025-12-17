@@ -487,21 +487,28 @@ state_occup <- distr |>
   ),
     state = factor(state,
                    levels = state_order) 
-  ) 
+  )  |> 
+  dplyr::summarise(
+    .by = c(completed_mv_duration, state),
+    probability = sum(probability)
+  )
+state_occup$state = droplevels(state_occup$state)
 
 state_occ_color_blind = state_occup |> 
-  ggplot(
-       aes(x = completed_mv_duration,
-           y = probability,
-           fill = state)) +
-  geom_col(width = .9, color = "black") +
+  ggplot(aes(x = completed_mv_duration, y = probability, fill = state)) +
+
+  geom_col(width = .9, color = "black", linewidth = 0.2) +
+
   geom_vline(xintercept = 4, colour = "black", alpha = 1, linewidth = 1) +
+
   coord_cartesian(ylim = c(0, 1)) +          # no more “removed rows” warning
+
   scale_x_continuous("Completed MV Duration in Days") +
   scale_y_continuous("State Occupancy Probability") +
+
   scale_fill_manual(
-    name   = NULL,                            # legend title
-    breaks = c("3", "2", "4", "5"),      # legend order
+    name   = NULL,                            
+    breaks = c("3", "2", "4", "5"),
     labels = c(
       "ICU:MV",
       "No MV",
@@ -515,15 +522,7 @@ state_occ_color_blind = state_occup |>
     "5" = "darkmagenta"   # Death
     )
   ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    legend.position   = "bottom",
-    legend.box        = "horizontal",
-    panel.grid.major  = element_line(colour = "grey85", linewidth = 0.4),
-    panel.grid.minor  = element_blank()
-  )  + 
   plot_settings 
-
 
 ggsave(
   filename = paste0(plot_dir, "state_occupancy.png"), 
