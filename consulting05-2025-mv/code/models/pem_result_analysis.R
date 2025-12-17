@@ -786,7 +786,7 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
   geom_step(aes(y = hr), color = "black", size = 1) +
   
   # Facet by transition if you want separate panels:
-  facet_wrap(~ transition, scales = "free_x", labeller = labeller(transition = transition_labels)) +
+  facet_wrap(~ transition, scales = "free_x", labeller = global_labeller) +
   
   # Axes labels
   labs(
@@ -805,7 +805,6 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
     plot.title = element_text(size = 14, face = "bold")
   ) + 
   ylim(c(0, 2))
-plot_hr_from_3_pe2
 
 ggsave(
   filename = paste0(plot_dir, "hazard_ratio_from_3_pe2.png"), 
@@ -813,6 +812,109 @@ ggsave(
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = save_width,              
   height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
+)
+
+
+
+
+
+###########################################################################
+# Palliative Extubation: Plot Hazard Ratio 3d (from all states but ICU: MV)
+###########################################################################
+
+# The below was written with the help of ChatGPT 5, all code and outputs have been verified for correctness
+
+# ---------------------------------------------------------
+# 1. Compute input data
+# ---------------------------------------------------------
+ndf_hr_from_1_and_2_3d = ped |> pammtools::make_newdata(
+  icu_id = c(usual_icu_id),
+  completed_mv_duration = seq(0, 60, 1),
+  transition = unique(transition),
+  tend = unique(tend)
+) |> 
+# Following variables are actually wrong or disrupt the data
+dplyr::select(-transition_label, -has_completed_mv) |> 
+dplyr::mutate(
+  trans_1_4 = as.numeric(transition == "1->4"),
+  trans_1_5 = as.numeric(transition == "1->5"),
+  trans_2_1 = as.numeric(transition == "2->1"),
+  trans_2_5 = as.numeric(transition == "2->5")
+) |>
+dplyr::filter(transition %in% c('1->4', '1->5', '2->1', '2->5'))
+
+# ---------------------------------------------------------
+# 2. Compute hazard ratio
+# ---------------------------------------------------------
+ndf_hr_from_1_and_2_3d$haz = predict(mdl, newdata = ndf_hr_from_1_and_2_3d, type = "response")
+ndf_hr_from_1_and_2_3d$haz_pe2 = predict(mdl_pe2, newdata = ndf_hr_from_1_and_2_3d, type = "response")
+ndf_hr_from_1_and_2_3d$hr = ndf_hr_from_1_and_2_3d$haz_pe2 / ndf_hr_from_1_and_2_3d$haz
+
+# ---------------------------------------------------------
+# 3. Mask data outside feasible triangular regions
+# ---------------------------------------------------------
+plot_df_from_1_and_2_3d <- ndf_hr_from_1_and_2_3d |>
+  dplyr::mutate(
+    effect = dplyr::case_when(
+      transition %in% c("2->1", "2->5") & completed_mv_duration - 4 >= tend ~ NA_real_,
+      transition %in% c("1->4", "1->5") & completed_mv_duration - 4 >= tend - 1 ~ NA_real_,
+      TRUE ~ hr
+    )
+  ) |>
+  dplyr::select(tend, completed_mv_duration, effect, transition)
+
+# ---------------------------------------------------------
+# 4. Plot: raster + contour lines + true blue-white-red
+# ---------------------------------------------------------
+plot_hr_from_1_and_2_3d = ggplot(plot_df_from_1_and_2_3d, aes(x = tend,
+                    y = completed_mv_duration,
+                    fill = effect)) +
+
+  # Continuous surface, masked areas appear empty
+  geom_raster(interpolate = TRUE, na.rm = TRUE) +
+
+  # Contour lines (only where effect is not NA)
+  geom_contour(aes(z = effect),
+               colour = "black",
+               linewidth = 0.3,
+               alpha = 0.7,
+               na.rm = TRUE) +
+
+  # True blue-white-red scale
+  scale_fill_gradient2(
+    low  = "#2166AC",   # blue (ColorBrewer Blues 7)
+    mid  = "white",
+    high = "#B2182B",   # red (ColorBrewer Reds 7)
+    midpoint = 1,
+    name = "Effect",
+    na.value = "transparent"
+  ) +
+
+  labs(
+    x = "Days after ICU admission",  # TODO: start x axis at 4
+    y = "Completed MV Duration",
+    title = "Hazard Ratio between Days after ICU admission and Completed MV Duration",
+    subtitle = "Bias-Corrected vs Original Multi-State Model"
+  ) +
+
+  facet_wrap(~ transition, labeller = global_labeller) +
+
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid = element_blank(),#element_line(color = "grey90"),
+    strip.background = element_rect(fill = "white", colour = NA),
+    strip.text = element_text(face = "bold"),
+    legend.position = "right"
+  )
+
+ggsave(
+  filename = paste0(plot_dir, "hazard_ratio_3d_from_1_and_2_pe.png"), 
+  plot = plot_hr_from_1_and_2_3d,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = save_width,    
+  height   = save_width,  # make square           
   units    = save_units,
   dpi      = save_dpi     
 )
