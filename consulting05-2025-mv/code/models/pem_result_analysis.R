@@ -522,6 +522,9 @@ state_occ_color_blind = state_occup |>
     "5" = "darkmagenta"   # Death
     )
   ) +
+  scale_x_continuous(
+    breaks = c(1, 4, 20, 40, 60),
+  ) + 
   plot_settings 
 
 ggsave(
