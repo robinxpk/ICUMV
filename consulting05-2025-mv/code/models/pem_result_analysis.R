@@ -35,7 +35,12 @@ transition_labels <- c(
   "2->1" = "ICU: no MV → Hospital",
   "2->5" = "ICU: no MV → Death",
   "3->2" = "ICU: MV → ICU: no MV",
-  "3->5" = "ICU: MV → Death"
+  "3->5" = "ICU: MV → Death",
+  # used in 3d plot:
+  "ti(tend,completed_mv_duration):trans_1_4" = "Hospital → Hospital Discharge",
+  "ti(tend,completed_mv_duration):trans_1_5" = "Hospital → Death",
+  "ti(tend,completed_mv_duration):trans_2_1" = "ICU: No MV → Hospital",
+  "ti(tend,completed_mv_duration):trans_2_5" = "ICU: No MV → Death"
 )
 plot_dir = "consulting05-2025-mv/images/model_fit/"
 plot_settings = theme_bw() +
@@ -277,6 +282,7 @@ plot_usual_df = get_plot_df(
   mdl = mdl, 
   transitions = unique(ped$transition), 
   ci_hazard = TRUE, 
+  ci_trans = TRUE, 
   nsim = 1000, 
   # nsim = 10, 
   alpha = 0.05
@@ -537,6 +543,10 @@ ggsave(
   dpi      = save_dpi     
 )
 
+# Transition probabilities plot for measures of uncertainty 
+
+
+
 
 
 ##### ---- Things to remove
@@ -634,3 +644,99 @@ ggsave(
 # )
 
 # ####### Remove end 
+
+
+
+
+
+
+
+# Plot Tensor Effect of time and completed_mv_duration on linear predictor
+
+# The below was written with the help of ChatGPT 5, all code and outputs have been verified for correctness
+# ---------------------------------------------------------
+# 1. Identify the tensor smooth names
+# ---------------------------------------------------------
+tsm <- gratia::smooths(mdl)
+tsm <- tsm[grepl("ti\\(tend,completed_mv_duration", tsm)]
+
+# ---------------------------------------------------------
+# 2. Extract smooth estimates for each transition
+# ---------------------------------------------------------
+smooth_dfs <- purrr::map(tsm, \(sm){
+  gratia::smooth_estimates(mdl, smooth = sm, n = 200) |>
+    mutate(transition = sm)
+})
+
+df_plot <- bind_rows(smooth_dfs) |>
+  rename(
+    tend = tend,
+    completed_mv_duration = completed_mv_duration,
+    effect = .estimate
+  )
+
+# ---------------------------------------------------------
+# 3. Mask data outside feasible triangular regions
+# ---------------------------------------------------------
+df_plot <- df_plot %>%
+  mutate(
+    effect = case_when(
+      transition %in% c("ti(tend,completed_mv_duration):trans_2_1", "ti(tend,completed_mv_duration):trans_2_5") & completed_mv_duration - 4 >= tend ~ NA_real_,
+      transition %in% c("ti(tend,completed_mv_duration):trans_1_4", "ti(tend,completed_mv_duration):trans_1_5") & completed_mv_duration - 4 >= tend - 1 ~ NA_real_,
+      TRUE ~ effect
+    )
+  )
+
+# ---------------------------------------------------------
+# 4. Plot: raster + contour lines + true blue-white-red
+# ---------------------------------------------------------
+plot_tensor = ggplot(df_plot, aes(x = tend,
+                    y = completed_mv_duration,
+                    fill = effect)) +
+
+  # Continuous surface, masked areas appear empty
+  geom_raster(interpolate = TRUE, na.rm = TRUE) +
+
+  # Contour lines (only where effect is not NA)
+  geom_contour(aes(z = effect),
+               colour = "black",
+               linewidth = 0.3,
+               alpha = 0.7,
+               na.rm = TRUE) +
+
+  # True blue-white-red scale
+  scale_fill_gradient2(
+    low  = "#2166AC",   # blue (ColorBrewer Blues 7)
+    mid  = "white",
+    high = "#B2182B",   # red (ColorBrewer Reds 7)
+    midpoint = 0,
+    name = "Effect",
+    na.value = "transparent"
+  ) +
+
+  labs(
+    x = "Days after ICU admission",  # TODO: start x axis at 4
+    y = "Completed MV Duration",
+    title = "Smooth Tensor between Days after ICU admission and Completed MV Duration"
+  ) +
+
+  facet_wrap(~ transition, labeller = global_labeller) +
+
+  theme_minimal(base_size = 14) +
+  theme(
+    panel.grid = element_blank(),#element_line(color = "grey90"),
+    strip.background = element_rect(fill = "white", colour = NA),
+    strip.text = element_text(face = "bold"),
+    legend.position = "right"
+  )
+plot_tensor
+
+ggsave(
+  filename = paste0(plot_dir, "linear_predictor_tensor.png"),  # used to be "pem_result_3d_plot.png"
+  plot = plot_tensor,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = save_width,              
+  height   = save_width,  # make square
+  units    = save_units,
+  dpi      = save_dpi     
+)
