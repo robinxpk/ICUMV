@@ -1031,7 +1031,7 @@ tensor_slice_plot <- function(model,
     filter(tend > (mv_duration_value - 4))
   
   # plot
-  p <- ggplot(plot_data_filtered, aes(x = tend, y = effect)) +
+  p <- ggplot(plot_data_filtered, aes(x = tend + 3, y = effect)) + # move plot to the right 
     geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, fill = "blue") +
     geom_line(color = "blue", size = 1) +
     geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
