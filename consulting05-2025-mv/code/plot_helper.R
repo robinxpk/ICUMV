@@ -937,6 +937,15 @@ plot_msm_smooth <- function(model,
                      alpha = 0.3, sides = "b", inherit.aes = FALSE)
   }
   
+  # move x axis to include first 4 days when plotting time
+  if(variable == "tend") {
+    p <- p + scale_x_continuous(
+      limits = c(-3, NA), 
+      breaks = c(-3, 17, 37, 57), 
+      labels = function(x) x + 3
+    )
+  }
+
   return(p)
 }
 
