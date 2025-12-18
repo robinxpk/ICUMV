@@ -12,6 +12,7 @@ library(survival)
 library(ggplot2)
 setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
+source("/home/icuanalyses/consulting05-2025-mv/code/plot_helper.R")
 
 # Load data
 patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") 
@@ -213,7 +214,7 @@ ggsave(
   plot = hazards_mv_yes,
   device   = ragg::agg_png,   
   width    = save_width,              
-  height   = save_height,               
+  height   = save_width,               
   units    = save_units,
   dpi      = save_dpi     
 )
@@ -275,7 +276,7 @@ ggsave(
   plot = hazards_mv_yes_emp,
   device   = ragg::agg_png,   
   width    = save_width,              
-  height   = save_height,               
+  height   = save_width,               
   units    = save_units,
   dpi      = save_dpi     
 )
@@ -368,7 +369,7 @@ ggsave(
   plot = hazards_exturbation,
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = save_width,              
-  height   = save_height,               
+  height   = save_width,               
   units    = save_units,
   dpi      = save_dpi     
 )
@@ -456,7 +457,7 @@ ggsave(
   plot = hazards_exturbation_emp,
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = save_width,              
-  height   = save_height,               
+  height   = save_width,               
   units    = save_units,
   dpi      = save_dpi     
 )
@@ -606,11 +607,9 @@ transprobs_usual = plot_usual_df|>
   ) + 
   facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 2)
 
-transprobs_usual
-
 ggsave(
   filename = paste0(plot_dir, "transprobs_usual.png"), 
-  plot = state_occ_color_blind,
+  plot = transprobs_usual,
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = save_width,              
   height   = save_height,               
@@ -685,7 +684,7 @@ plot_tensor = ggplot(df_plot, aes(x = tend,
   ) +
 
   labs(
-    x = "Days after ICU admission",  # TODO: start x axis at 4
+    x = "Days after ICU admission",  
     y = "Completed MV Duration"
   ) +
   scale_x_continuous(
@@ -757,9 +756,14 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
   
   # Axes labels
   labs(
-    x = "Days after ICU admission",  # TODO: start x axis at 4
+    x = "Days after ICU admission",  
     y = "Hazard Ratio"
   ) +
+
+  scale_x_continuous(
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
   
   # Theme adjustments for white background + light grey grid
   theme_bw() +
@@ -853,10 +857,14 @@ plot_hr_from_1_and_2_3d = ggplot(plot_df_from_1_and_2_3d, aes(x = tend,
   ) +
 
   labs(
-    x = "Days after ICU admission",  # TODO: start x axis at 4
+    x = "Days after ICU admission",  
     y = "Completed MV Duration"
   ) +
 
+  scale_x_continuous(
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
   facet_wrap(~ transition, labeller = global_labeller) +
 
   theme_minimal(base_size = 14) +
@@ -875,4 +883,231 @@ ggsave(
   height   = save_width,  # make square           
   units    = save_units,
   dpi      = save_dpi     
+)
+
+
+#########################
+### plot smooth terms ###
+#########################
+
+model_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+mdl <- readRDS(model_filename)
+
+summary(mdl)
+
+# plots all transition specific smooth terms of one covariate
+
+plot_msm_smooth(mdl, variable = "age", type = "smooth")
+plot_msm_smooth(mdl, variable = "completed_mv_duration", type = "ti")
+plot_msm_smooth(mdl, variable = "tend", type = "ti")
+
+smooth_mv_duration <- plot_msm_smooth(mdl, variable = "completed_mv_duration", label = "Completed MV duration", type = "ti")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_mv_duration.png"), 
+  plot = smooth_mv_duration,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_age <- plot_msm_smooth(mdl, variable = "age", label = "Age", type = "smooth")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_age.png"), 
+  plot = smooth_age,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_apache <- plot_msm_smooth(mdl, variable = "apache_score", label = "Apache II Score", type = "smooth")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_apache.png"), 
+  plot = smooth_apache,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_bmi <- plot_msm_smooth(mdl, variable = "bmi", label = "BMI", type = "smooth")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_bmi.png"), 
+  plot = smooth_bmi,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+smooth_tend <- plot_msm_smooth(mdl, variable = "tend", label = "Days after ICU admission", type = "ti")
+
+ggsave(
+  filename = paste0(plot_dir, "smooth_tend.png"), 
+  plot = smooth_tend,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+
+#####################################
+### tensor interaction slice plot ###
+#####################################
+model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
+mdl <- readRDS(model_mgcv_filename)
+
+
+tensor_slice_5 <- tensor_slice_plot(mdl, mv_duration_value = 5)
+tensor_slice_5
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_5.png"), 
+  plot = tensor_slice_5,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_10 <- tensor_slice_plot(mdl, mv_duration_value = 10)
+tensor_slice_10
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_10.png"), 
+  plot = tensor_slice_10,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_15 <- tensor_slice_plot(mdl, mv_duration_value = 15)
+tensor_slice_15
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_15.png"), 
+  plot = tensor_slice_15,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_20 <- tensor_slice_plot(mdl, mv_duration_value = 20)
+tensor_slice_20
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_20.png"), 
+  plot = tensor_slice_20,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_25 <- tensor_slice_plot(mdl, mv_duration_value = 25)
+tensor_slice_25
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_25.png"), 
+  plot = tensor_slice_25,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_30 <- tensor_slice_plot(mdl, mv_duration_value = 30)
+tensor_slice_30
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_30.png"), 
+  plot = tensor_slice_30,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_35 <- tensor_slice_plot(mdl, mv_duration_value = 35)
+tensor_slice_35
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_35.png"), 
+  plot = tensor_slice_35,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_40 <- tensor_slice_plot(mdl, mv_duration_value = 40)
+tensor_slice_40
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_40.png"), 
+  plot = tensor_slice_40,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_45 <- tensor_slice_plot(mdl, mv_duration_value = 45)
+tensor_slice_45
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_45.png"), 
+  plot = tensor_slice_45,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_50 <- tensor_slice_plot(mdl, mv_duration_value = 50)
+tensor_slice_50
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_50.png"), 
+  plot = tensor_slice_50,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
+)
+
+tensor_slice_55 <- tensor_slice_plot(mdl, mv_duration_value = 55)
+tensor_slice_55
+
+ggsave(
+  filename = paste0(plot_dir, "tensor_slice_55.png"), 
+  plot = tensor_slice_55,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = 9,              # inches (make this larger for more panels)
+  height   = 4.8,               # inches
+  units    = "in",
+  dpi      = 400              # 300–600 is typical for print
 )

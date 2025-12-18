@@ -258,7 +258,7 @@ bar_primary <- ggplot(patient, aes(x = primary_diagnosis)) +
     "renal" = "Renal"
   )) +
   labs(
-    x = "Primary Diagnosis", 
+    x = "Primary diagnosis", 
     y = "Percentage"
   ) + 
   theme_bw(
@@ -289,12 +289,12 @@ bar_admission <- ggplot(patient, aes(x = admission_type)) +
   geom_bar(aes(y = after_stat(count/sum(count) * 100))) + 
   scale_y_continuous(labels = label_percent(scale = 1)) +
     scale_x_discrete(labels = c(
-   "surgical elective" = "Surgical Elective", 
+   "surgical elective" = "Surgical elective", 
    "medical" = "Medical", 
-   "surgical emergency" = "Surgical Emergency"
+   "surgical emergency" = "Surgical emergency"
   )) +
   labs(
-    x = "Admission Type", 
+    x = "Admission type", 
     y = "Percentage"
   ) + 
   theme_bw(
@@ -619,7 +619,7 @@ create_map(
 
 map_smooth <- create_map(
     data = country_counts, 
-    title = "Number of Patients per Country", 
+    title = "", 
     legend_title = "Patients"
 )
 
@@ -637,7 +637,7 @@ ggsave(
 
 map_patients <- create_map(
     data = country_counts, 
-    title = "Number of Patients per Country", 
+    title = "Number of patients per country", 
     legend_title = "Patients", 
     discrete = TRUE, 
     breaks = c(1, 50, 250, 1000, 2500, 4000, Inf)
@@ -1068,7 +1068,7 @@ country_counts_orig <- patient_country |>
 
 map_orig <- create_map(
     data = country_counts_orig, 
-    title = "Number of Patients per Country in Original Dataset", 
+    title = "", 
     legend_title = "Patients"
 )
 
@@ -1737,7 +1737,7 @@ ggsave(
   dpi      = 400              # 300–600 is typical for print
 )
 
-smooth_tend <- plot_msm_smooth(mdl, variable = "tend", label = "Time", type = "ti")
+smooth_tend <- plot_msm_smooth(mdl, variable = "tend", label = "Days since ICU Admission", type = "ti")
 
 ggsave(
   filename = paste0(plot_dir, "smooth_tend.png"), 

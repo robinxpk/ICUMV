@@ -22,6 +22,7 @@ library(broom)
 library(forcats)
 library(mboost)
 library(survival)
+library(scales)
 
 ### variable descriptions ###
 describe_var <- function(
@@ -389,7 +390,7 @@ states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")
     p <- ggplot(step_data, aes(x = time, y = state, color = mv_phase)) +
       geom_step(aes(group = 1), direction = "hv", size = 1) +
       scale_color_manual(
-        name = "Completed MV Duration",
+        name = "Completed MV duration",
         values = setNames(c("red", "blue"), c("0", as.character(completed_mv_duration)))
       )
   } else {
@@ -402,9 +403,8 @@ states <- c("Death", "ICU: MV", "ICU: No MV", "Hospital", "Hospital Discharge")
     scale_y_discrete(drop = FALSE) +
     scale_x_continuous(limits = c(0, 60), breaks = seq(0, 60, 5)) +
     labs(
-      x = "Days after ICU Admission",
-      y = "State", 
-      title = "Example Completed MV Duration"
+      x = "Days after ICU admission",
+      y = "State"
     ) +
     theme_bw(
       base_size = 14
@@ -482,7 +482,7 @@ plot_sens_ana_changes <- function(data, id) {
   
   # name the two paths
   step_original$path <- "Original"
-  step_alt$path <- "Bias Corrected"
+  step_alt$path <- "Bias corrected"
   
   # combine
   step_combined <- rbind(step_original, step_alt)
@@ -503,14 +503,14 @@ plot_sens_ana_changes <- function(data, id) {
   # plot
   ggplot(step_cleaned, aes(x = time, y = state, group = path, linetype = path, size = path)) +
     geom_step() +
-    scale_linetype_manual(values = c("Original" = "dotted", "Bias Corrected" = "solid")) +
-    scale_size_manual(values = c("Original" = 0.9, "Bias Corrected" = 1.1), name = "Path") + 
+    scale_linetype_manual(values = c("Original" = "dotted", "Bias corrected" = "solid")) +
+    scale_size_manual(values = c("Original" = 0.9, "Bias corrected" = 1.1), name = "Path") + 
     scale_x_continuous(limits = c(0, ceiling(p$death_time / 5) * 5), breaks = seq(0, ceiling(p$death_time / 5) * 5, 5)) +
     scale_y_discrete(drop = FALSE) +
     labs(
-      x = "Days after ICU Admission",
+      x = "Days after ICU admission",
       y = "State",
-      title = "Example",
+      #title = "Example",
       linetype = "Path"
     ) +
     theme_bw(
@@ -893,9 +893,7 @@ plot_msm_smooth <- function(model,
     facet_wrap(~ transition, scales = "free_y", ncol = length(unique(descriptive_transitions))/2) +
     labs(
       x = label,
-      y = "Effect on log-odds" ,
-      title = paste(ifelse(type == "smooth", "Smooth", "Tensor Interaction"), 
-                    "Effects of", label, "by Transition")
+      y = "Effect on log-odds" 
     ) +
     theme_bw(base_size = 12) +
     theme(
@@ -1039,17 +1037,21 @@ tensor_slice_plot <- function(model,
     filter(tend > (mv_duration_value - 4))
   
   # plot
-  p <- ggplot(plot_data_filtered, aes(x = tend + 3, y = effect)) + # move plot to the right 
-    #geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, fill = "blue") +
+  p <- ggplot(plot_data_filtered, aes(x = tend, y = effect)) + # move plot to the right 
+    geom_ribbon(aes(ymin = lower, ymax = upper), alpha = 0.2, fill = "blue") +
     geom_line(color = "blue", size = 1) +
     geom_hline(yintercept = 0, linetype = "dashed", color = "gray50") +
     facet_wrap(~ transition, ncol = 2) +
-    scale_x_continuous(limits = c(0, NA)) +
+    scale_x_continuous(
+      limits = c(1, NA),
+      breaks = c(4, 20, 40, 60) - 3,
+      labels = function(x) x + 3
+    ) +
     labs(
-      title = "Tensor Interaction between Time (tend) and Completed MV Duration",
-      subtitle = paste0("Completed MV Duration = ", mv_duration_value),
-      x = "Time (tend)",
-      y = "Partial Effect (log-odds)"
+      #title = "Tensor Interaction between time (tend) and completed MV duration",
+      #subtitle = paste0("Completed MV duration = ", mv_duration_value),
+      x = "Days after ICU admission",
+      y = "Partial effect (log-odds)"
     ) +
     theme_bw(base_size = 12) +
     theme(
