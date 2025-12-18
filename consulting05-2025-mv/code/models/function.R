@@ -13,9 +13,6 @@ augment_data <- function(patient_transitions, absorbing_states = c("death", "dis
         ) |>
         dplyr::filter(!to == "censored")
 
-    # TODO: ISSUE --- pammtools related ---
-    # Internally, the package uses numbers for transitions, not the factor levels
-    ### That is, internally something like as.numeric(transition) is used. This will produce error when applied to a factor with non-numeric levels
     # Thus, map factors to integers
     # ! Ensure that absorbing states are at the end of this!
     states <- rev(unique(c(absorbing_states, patient_transitions$from, patient_transitions$to)))
