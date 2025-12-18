@@ -1020,10 +1020,11 @@ tensor_slice_plot <- function(model,
   
   # rename transitions for plotting
   transition_names <- c(
-    "1->4" = "Hospital → Hospital Discharge",
-    "1->5" = "Hospital → Death",
     "2->1" = "ICU: No MV → Hospital",
-    "2->5" = "ICU: No MV → Death"
+    "1->4" = "Hospital → Hospital Discharge",
+    "2->5" = "ICU: No MV → Death", 
+    "1->5" = "Hospital → Death"
+    
   )
   
   plot_data$transition <- factor(
