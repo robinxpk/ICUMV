@@ -1695,7 +1695,7 @@ ggsave(
   filename = paste0(plot_dir, "smooth_mv_duration.png"), 
   plot = smooth_mv_duration,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 10.5,              # inches (make this larger for more panels)
+  width    = 9,              # inches (make this larger for more panels)
   height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
@@ -1707,7 +1707,7 @@ ggsave(
   filename = paste0(plot_dir, "smooth_age.png"), 
   plot = smooth_age,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 10.5,              # inches (make this larger for more panels)
+  width    = 9,              # inches (make this larger for more panels)
   height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
@@ -1719,7 +1719,7 @@ ggsave(
   filename = paste0(plot_dir, "smooth_apache.png"), 
   plot = smooth_apache,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 10.5,              # inches (make this larger for more panels)
+  width    = 9,              # inches (make this larger for more panels)
   height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
@@ -1731,7 +1731,7 @@ ggsave(
   filename = paste0(plot_dir, "smooth_bmi.png"), 
   plot = smooth_bmi,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 10.5,              # inches (make this larger for more panels)
+  width    = 9,              # inches (make this larger for more panels)
   height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print
@@ -1743,7 +1743,7 @@ ggsave(
   filename = paste0(plot_dir, "smooth_tend.png"), 
   plot = smooth_tend,
   device   = ragg::agg_png,   # high-quality rasterizer
-  width    = 10.5,              # inches (make this larger for more panels)
+  width    = 9,              # inches (make this larger for more panels)
   height   = 4.8,               # inches
   units    = "in",
   dpi      = 400              # 300–600 is typical for print

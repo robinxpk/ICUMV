@@ -548,111 +548,75 @@ ggsave(
 )
 
 # Transition probabilities plot for measures of uncertainty 
+transprobs_usual = plot_usual_df|>
+ dplyr::mutate(
+    transition= factor(
+      transition,
+      levels = c(
+        "3->2",
+        "3->5",
+        "2->1",
+        "2->5",
+        "1->4",
+        "1->5"
+      )
+    )
+  )  |> 
+  # dplyr::filter(icu_id == usual_icu_id) |> 
+  ggplot(aes(x = tend)) +
+  # geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.2) +
+  geom_rect(
+      aes(
+        xmin = tend,
+        xmax = tend + 1,
+        ymin = trans_lower,
+        ymax = trans_upper,
+        fill = as.factor(completed_mv_duration)),      # e.g. completed MV duration
+      alpha = 0.15,
+      colour = NA) + 
 
 
+  # geom_line(aes(y = trans_prob, color = as.factor(completed_mv_duration))) +
 
+  geom_step(
+    aes(y = trans_prob, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model Fit"),
+    alpha = 0.7, linewidth = linesize
+  ) +
+  labs(
+    x = "Days after ICU admission",
+    y = "Transition Probability",
+    color = "Completed MV Duration",
+    fill = "Completed MV Duration"
+  ) +
 
+  scale_color_manual(
+    values = setNames(plot_colors, c("5", "16", "30"))
+  ) +
+  scale_fill_manual(
+    values = setNames(plot_colors, c("5", "16", "30"))
+  ) + 
 
-##### ---- Things to remove
+  plot_settings + 
 
-# ##################################
-# ##### Check Model Complexity #####
-# ##################################
-# # TODO: Remove if I do not use it in report
+  scale_x_continuous(
+    # Note: We model tend with smallest value of 1 while tstart has smallest value of 0
+    # Thus, day for after ICU admission is start + 4 bzw. tend + 3. Thus, we have +3 instead of 4.
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
+  facet_wrap(~transition, labeller = global_labeller, scale = "free", ncol = 2)
 
-#       #  transition     transition_label      events
-#       #  1->4           hospital->discharge     7945
-#       #  1->5           hospital->death          924
-#       #  2->1           mv:no->hospital        10902
-#       #  2->5              mv:no->death          636
-#       #  3->2             mv:yes->mv:no        11340
-#       #  3->5             mv:yes->death         2384
+transprobs_usual
 
-# # Complexity by transition
-# get_smooth_edf <- function(mod) {
-#   smooths <- mod$smooth
-#   edf_par <- mod$edf   # EDF per coefficient
-  
-#   dplyr::bind_rows(lapply(smooths, function(s) {
-#     idx <- s$first.para:s$last.para
-#     tibble::tibble(
-#       term = s$label,
-#       edf  = sum(edf_par[idx])
-#     )
-#   }))
-# }
-
-# fe = summary(mdl, re.test = F)$p.table
-
-# edf_df <- get_smooth_edf(mdl) |> 
-#   dplyr::mutate(transition_specific = grepl("trans", term)) |> 
-#   tidyr::separate(term, into = c("smooth", "transition"), sep = ":", fill = "right") |> 
-#   dplyr::mutate(transition = as.factor(dplyr::case_when(
-#     is.na(transition) ~ "global",
-#     transition == "trans_1_4" ~ "transition1->4",
-#     transition == "trans_1_5" ~ "transition1->4",
-#     transition == "trans_2_1" ~ "transition1->4",
-#     transition == "trans_2_5" ~ "transition1->4",
-#     TRUE ~ transition
-#   ))) |> 
-#   dplyr::mutate(
-#     nums = stringr::str_extract_all(transition, "\\d+"),   # list-column of all integers
-#     from = purrr::map_int(nums, ~ as.integer(.x[1])),   # 1st integer
-#     to   = purrr::map_int(nums, ~ as.integer(.x[2]))    # 2nd integer
-#   ) |> 
-#   dplyr::select(-nums) 
-# trans_specific_table = edf_df |> 
-#   dplyr::filter(transition != "global") |> 
-#   dplyr::summarise(.by = c(from, to), edfs = sum(edf)) |> 
-#   dplyr::mutate(transition = paste0("transition", from, "->", to)) |> 
-#   dplyr::left_join(
-#     ped |> 
-#       dplyr::summarise(.by = transition, events = sum(ped_status)) |> dplyr::mutate(transition = paste0("transition", transition)), 
-#     by = "transition"
-#   ) |> 
-#   dplyr::mutate(EPV = events / edfs) |> 
-#   dplyr::left_join(
-#     edf_df |> dplyr::mutate(re = startsWith(smooth, "s(icu_id)")) |> dplyr::filter(re) |> dplyr::select(transition), 
-#     by = "transition"
-#   ) |> 
-#   dplyr::select(transition, from, to, events, edfs, EPV) 
-# global_smooth = edf_df |> dplyr::filter(transition == "global") |> dplyr::select(-from, -to)
-
-# trans_specific_table 
-# global_smooth
-# length(fe)
-# sum(length(fe), global_smooth$edf, trans_specific_table$edfs)
-# ped |> dplyr::filter(ped_status == 1) |> nrow()
-
-# # TODO: Remove: Transition Probabilities
-# ## ---
-# transprobs_usual = plot_usual_df|>
-#   # dplyr::filter(icu_id == usual_icu_id) |> 
-#   ggplot(aes(x = tend)) +
-#   geom_ribbon(aes(ymax = trans_upper, ymin = trans_lower, fill = as.factor(completed_mv_duration)), xmin = 0, xmax = Inf, alpha = 0.2) +
-#   geom_line(aes(y = trans_prob, color = as.factor(completed_mv_duration))) +
-#   # geom_boxplot(data = plot_usual_df |> dplyr::filter(icu_id != usual_icu_id), aes(y = trans_prob)) + 
-#   # facet_grid(admission_type ~ transition_label, labeller = global_labeller)
-#   # facet_wrap(~transition_label, labeller = global_labeller, scale = "free", ncol = 3)
-#   ylim(c(0, 1)) + 
-#   facet_wrap(~transition, labeller = global_labeller, ncol = 3)
-# transprobs_usual
-# ggsave(
-#   filename = paste0(plot_dir, "transprobs_usual.png"), 
-#   plot = transprobs_usual,
-#   device   = ragg::agg_png,   # high-quality rasterizer
-#   width    = 12,              # inches (make this larger for more panels)
-#   height   = 8,               # inches
-#   units    = "in",
-#   dpi      = 400              # 300–600 is typical for print
-# )
-
-# ####### Remove end 
-
-
-
-
-
+ggsave(
+  filename = paste0(plot_dir, "transprobs_usual.png"), 
+  plot = state_occ_color_blind,
+  device   = ragg::agg_png,   # high-quality rasterizer
+  width    = save_width,              
+  height   = save_height,               
+  units    = save_units,
+  dpi      = save_dpi     
+)
 
 ##########################################################################
 # Plot Tensor Effect of time and completed_mv_duration on linear predictor
@@ -722,9 +686,12 @@ plot_tensor = ggplot(df_plot, aes(x = tend,
 
   labs(
     x = "Days after ICU admission",  # TODO: start x axis at 4
-    y = "Completed MV Duration",
-    title = "Smooth Tensor between Days after ICU admission and Completed MV Duration"
+    y = "Completed MV Duration"
   ) +
+  scale_x_continuous(
+    breaks = c(4, 20, 40, 60) - 3,
+    labels = function(x) x + 3
+  ) + 
 
   facet_wrap(~ transition, labeller = global_labeller) +
 
@@ -791,19 +758,12 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
   # Axes labels
   labs(
     x = "Days after ICU admission",  # TODO: start x axis at 4
-    y = "Hazard Ratio",
-    title = "Hazard Ratio Over Time",
-    subtitle = "Bias-Corrected vs Original Multi-State Model"
+    y = "Hazard Ratio"
   ) +
   
   # Theme adjustments for white background + light grey grid
   theme_bw() +
-  theme(
-    panel.grid.major = element_line(color = "grey85"),
-    panel.grid.minor = element_line(color = "grey95"),
-    strip.background = element_rect(fill = "white"),
-    plot.title = element_text(size = 14, face = "bold")
-  ) + 
+  plot_settings + 
   ylim(c(0, 2))
 
 ggsave(
@@ -894,9 +854,7 @@ plot_hr_from_1_and_2_3d = ggplot(plot_df_from_1_and_2_3d, aes(x = tend,
 
   labs(
     x = "Days after ICU admission",  # TODO: start x axis at 4
-    y = "Completed MV Duration",
-    title = "Hazard Ratio between Days after ICU admission and Completed MV Duration",
-    subtitle = "Bias-Corrected vs Original Multi-State Model"
+    y = "Completed MV Duration"
   ) +
 
   facet_wrap(~ transition, labeller = global_labeller) +
@@ -910,7 +868,7 @@ plot_hr_from_1_and_2_3d = ggplot(plot_df_from_1_and_2_3d, aes(x = tend,
   )
 
 ggsave(
-  filename = paste0(plot_dir, "hazard_ratio_3d_from_1_and_2_pe.png"), 
+  filename = paste0(plot_dir, "hazard_ratio_3d_from_1_and_2_pe2.png"), 
   plot = plot_hr_from_1_and_2_3d,
   device   = ragg::agg_png,   # high-quality rasterizer
   width    = save_width,    

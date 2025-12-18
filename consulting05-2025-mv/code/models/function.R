@@ -1385,6 +1385,7 @@ get_state_prob_at_t = function(t, ndf, mdl, transitions, obs_start_day = 4, mv_y
   initial_state_dist[mv_yes_state_idx] = 1
   diag_transition_matrix = get_named_transition_matrix(transitions)
 
+# Supply a 
   ndf$hazard = predict(mdl, type="response", newdata = ndf)
 
   ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
