@@ -1,7 +1,6 @@
-# Parameters ---
-sas_data_path = "sasdata/"
-sas_encoding = "latin1"
-out_data_path = "consulting05-2025-mv/data/"
+# This script contains all configuration variables neccessary to load and process the data
+# It is described in more detail in the README file.
+
 sistersite_codes = list(
     "1" = "Canada",
     "2" = "Austrialia and New Zealand",
@@ -78,11 +77,7 @@ patient_rename_list = list(
 
 
 excluded_cols_for_orig_prefix = c(
-    # Add all date columns in code using contains("date"); These are dates we will use as is such that the orig_ prefix is not useful on these
-    # NOTE: There are some other columns which we will use during our analysis. For now, this still applies the orig_ prefix. Change when neccessary
     "icu_id", "combined_icu_id", "study_id",  "sistersite", 
-    # Variales neccessary for confounder of interests defined in Wolfgang's Worddoc:
-        # NOTE: Variable definitions refer to the first 4 days after ICU admission
     "year", # year of therapy
     "apache_score", # Apache II score at admission
     "primary_diagnosis", # admission diagnosis
@@ -90,8 +85,6 @@ excluded_cols_for_orig_prefix = c(
     "age", # age
     "sex", # sex
     "bmi" # BMI 
-    # "sofa_score", # SOFA score (at admission?)
-    # "sofa_pf_ratio" # lung function measurement
 )
 
 # Correct types ---
@@ -103,7 +96,7 @@ excluded_cols_for_orig_prefix = c(
 #     lookup_list = NULL | list: list of mapping current variable values to target variable values REQUIRED,
 #     default = value "Default value of variable if the variable is NA. Default value is string for string or factor, else the corresponding target encoding" REQUIRED 
 # )
-# NOTE: started only started only containing 3 values, which we choose "triplet" as name. Now everything runs on the name triplet even tho more than 3 references are contained. lol.
+# NOTE: started only containing 3 values, which we choose "triplet" as name. Now everything runs on the name triplet even tho more than 3 references are contained. lol.
 patient_encoding_triplets = list(
     list(col = "icu_id", type = "factor", lookup_list = NULL, default = NULL),
     list(col = "combined_icu_id", type = "factor", lookup_list = NULL, default = NULL),
@@ -149,8 +142,6 @@ daily_encoding_triplets = list(
     list(col = "study_id", type = "factor", lookup_list = NULL),
     list(col = "has_oral_nutrition", type = "logical", lookup_list = list("1" = TRUE, "0" = FALSE))
 )
-
-
 
 
 ################################################################################################################################

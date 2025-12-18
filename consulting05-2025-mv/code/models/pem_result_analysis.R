@@ -30,26 +30,43 @@ mdl_pe2 = readRDS(file = model_mgcv_pe2_filename)
 # Specify plot-settings
 plot_colors = c( "cornflowerblue", "darkgoldenrod",  "darkmagenta" )
 save_width    = 12              # inches (make this larger for more panels)
-save_height   = 8               # inches
+save_height   = 6               # inches
 save_units    = "in"
 save_dpi      = 400              # 300–600 is typical for print
 linesize = 0.8
 transition_labels <- c(
   "1->4" = "Hospital → Hospital Discharge",
   "1->5" = "Hospital → Death",
-  "2->1" = "ICU: no MV → Hospital",
-  "2->5" = "ICU: no MV → Death",
-  "3->2" = "ICU: MV → ICU: no MV",
+  "2->1" = "ICU: No MV → Hospital",
+  "2->5" = "ICU: No MV → Death",
+  "3->2" = "ICU: MV → ICU: No MV",
   "3->5" = "ICU: MV → Death",
   # used in 3d plot:
   "ti(tend,completed_mv_duration):trans_1_4" = "Hospital → Hospital Discharge",
   "ti(tend,completed_mv_duration):trans_1_5" = "Hospital → Death",
-  "ti(tend,completed_mv_duration):trans_2_1" = "ICU: no MV → Hospital",
-  "ti(tend,completed_mv_duration):trans_2_5" = "ICU: no MV → Death"
+  "ti(tend,completed_mv_duration):trans_2_1" = "ICU: No MV → Hospital",
+  "ti(tend,completed_mv_duration):trans_2_5" = "ICU: No MV → Death"
 )
 plot_dir = "consulting05-2025-mv/images/model_fit/"
-plot_settings = theme_bw() +
+plot_settings = theme_bw() + 
   theme(
+    # facet strip labels 
+    strip.text = element_text(size = 17),
+    # facet_wrap options
+    strip.text.x.top = element_text(size = 17),
+
+    # tick labels 
+    axis.text.x = element_text(size = 18),
+    axis.text.y = element_text(size = 17),
+
+    # axis titles
+    axis.title.x = element_text(size = 18),
+    axis.title.y = element_text(size = 18),
+
+    # legend text
+    legend.title = element_text(size = 16),
+    legend.text  = element_text(size = 15),
+
     panel.grid.major = element_line(color = "grey85"),
     panel.grid.minor = element_line(color = "grey95"),
     strip.background = element_rect(fill = "white"),
@@ -214,7 +231,7 @@ ggsave(
   plot = hazards_mv_yes,
   device   = ragg::agg_png,   
   width    = save_width,              
-  height   = save_width,               
+  height   = save_height,               
   units    = save_units,
   dpi      = save_dpi     
 )
@@ -242,11 +259,11 @@ hazards_mv_yes_emp = plot_separate_df |>
 
   # Stepwise hazard
   geom_step(
-    aes(y = hazard, lty = "Model Fit"),   # 
+    aes(y = hazard, lty = "Model fit"),   # 
     color = plot_colors[1], 
     linewidth= linesize
   ) +
-  geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz, lty = "Empirical Hazard"), color = "black") +
+  geom_step(data = emp_haz |> dplyr::filter(grepl("3->", transition)), aes(x = tend, y = emp_haz, lty = "Empirical hazard"), color = "black") +
   labs(
     x = "Days after ICU admission",
     y = "Transition-specific hazard"
@@ -255,10 +272,10 @@ hazards_mv_yes_emp = plot_separate_df |>
   ylim(c(0, NA)) +   
   scale_linetype_manual(
     values = c(
-      "Model Fit" = 2,
-      "Empirical Hazard" = 1
+      "Model fit" = 2,
+      "Empirical hazard" = 1
     ),
-    name = "Line"
+    name = "Estimate"
   ) +
 
   plot_settings + 
@@ -276,7 +293,7 @@ ggsave(
   plot = hazards_mv_yes_emp,
   device   = ragg::agg_png,   
   width    = save_width,              
-  height   = save_width,               
+  height   = save_height,               
   units    = save_units,
   dpi      = save_dpi     
 )
@@ -337,8 +354,8 @@ hazards_exturbation = plot_usual_df |>
   labs(
     x = "Days after ICU admission",
     y = "Hazard",
-    color = "Completed MV Duration",
-    fill = "Completed MV Duration"
+    color = "Completed MV duration",
+    fill = "Completed MV duration"
   ) +
 
   scale_color_manual(
@@ -414,18 +431,18 @@ hazards_exturbation_emp = plot_usual_df |>
 
   # Hazards for each realisation of completed_mv_duration
   geom_step(
-    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model Fit"),
+    aes(y = hazard, color = as.factor(completed_mv_duration), group = completed_mv_duration, lty = "Model fit"),
     alpha = 0.7, linewidth = linesize
   ) +
 
-  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, lty = "Empirical Hazard"), color = "black") + 
+  geom_step(data = emp_haz |> dplyr::filter(!grepl("3->", transition)), aes(x = tend, y = emp_haz, lty = "Empirical hazard"), color = "black") + 
 
 
   labs(
     x = "Days after ICU admission",
     y = "Hazard",
-    color = "Completed MV Duration",
-    fill = "Completed MV Duration"
+    color = "Completed MV duration",
+    fill = "Completed MV duration"
   ) +
 
   scale_color_manual(
@@ -436,10 +453,10 @@ hazards_exturbation_emp = plot_usual_df |>
   ) + 
   scale_linetype_manual(
     values = c(
-      "Model Fit" = 2,
-      "Empirical Hazard" = 1
+      "Model fit" = 2,
+      "Empirical hazard" = 1
     ),
-    name = "Line"
+    name = "Estimate"
   ) +
 
   plot_settings + 
@@ -514,8 +531,7 @@ state_occ_color_blind = state_occup |>
 
   coord_cartesian(ylim = c(0, 1)) +          # no more “removed rows” warning
 
-  scale_x_continuous("Completed MV Duration in Days") +
-  scale_y_continuous("State Occupancy Probability") +
+  scale_y_continuous("State occupancy probability") +
 
   scale_fill_manual(
     name   = NULL,                            
@@ -523,7 +539,7 @@ state_occ_color_blind = state_occup |>
     labels = c(
       "ICU:MV",
       "No MV",
-      "Discharge",
+      "Hospital Discharge",
       "Death"
     ),
     values = c(
@@ -535,6 +551,7 @@ state_occ_color_blind = state_occup |>
   ) +
   scale_x_continuous(
     breaks = c(1, 4, 20, 40, 60),
+    name = "Completed MV duration in days"
   ) + 
   plot_settings 
 
@@ -585,9 +602,9 @@ transprobs_usual = plot_usual_df|>
   ) +
   labs(
     x = "Days after ICU admission",
-    y = "Transition Probability",
-    color = "Completed MV Duration",
-    fill = "Completed MV Duration"
+    y = "Transition probability",
+    color = "Completed MV duration",
+    fill = "Completed MV duration"
   ) +
 
   scale_color_manual(
@@ -654,12 +671,25 @@ df_plot <- df_plot %>%
       transition %in% c("ti(tend,completed_mv_duration):trans_1_4", "ti(tend,completed_mv_duration):trans_1_5") & completed_mv_duration - 4 >= tend - 1 ~ NA_real_,
       TRUE ~ effect
     )
-  )
+  ) 
+
 
 # ---------------------------------------------------------
 # 4. Plot: raster + contour lines + true blue-white-red
 # ---------------------------------------------------------
-plot_tensor = ggplot(df_plot, aes(x = tend,
+plot_tensor = df_plot |> 
+  dplyr::mutate(
+    transition= factor(
+      transition,
+      levels = c(
+        "ti(tend,completed_mv_duration):trans_2_1", 
+        "ti(tend,completed_mv_duration):trans_2_5",
+        "ti(tend,completed_mv_duration):trans_1_4", 
+        "ti(tend,completed_mv_duration):trans_1_5"
+      )
+    )
+  )  |> 
+  ggplot(aes(x = tend,
                     y = completed_mv_duration,
                     fill = effect)) +
 
@@ -685,7 +715,7 @@ plot_tensor = ggplot(df_plot, aes(x = tend,
 
   labs(
     x = "Days after ICU admission",  
-    y = "Completed MV Duration"
+    y = "Completed MV duration"
   ) +
   scale_x_continuous(
     breaks = c(4, 20, 40, 60) - 3,
@@ -757,7 +787,7 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
   # Axes labels
   labs(
     x = "Days after ICU admission",  
-    y = "Hazard Ratio"
+    y = "Hazard ratio"
   ) +
 
   scale_x_continuous(
@@ -832,7 +862,22 @@ plot_df_from_1_and_2_3d <- ndf_hr_from_1_and_2_3d |>
 # ---------------------------------------------------------
 # 4. Plot: raster + contour lines + true blue-white-red
 # ---------------------------------------------------------
-plot_hr_from_1_and_2_3d = ggplot(plot_df_from_1_and_2_3d, aes(x = tend,
+plot_hr_from_1_and_2_3d = 
+plot_df_from_1_and_2_3d |> 
+ dplyr::mutate(
+    transition= factor(
+      transition,
+      levels = c(
+        "3->2",
+        "3->5",
+        "2->1",
+        "2->5",
+        "1->4",
+        "1->5"
+      )
+    )
+  ) |> 
+ggplot( aes(x = tend,
                     y = completed_mv_duration,
                     fill = effect)) +
 
@@ -858,7 +903,7 @@ plot_hr_from_1_and_2_3d = ggplot(plot_df_from_1_and_2_3d, aes(x = tend,
 
   labs(
     x = "Days after ICU admission",  
-    y = "Completed MV Duration"
+    y = "Completed MV duration"
   ) +
 
   scale_x_continuous(
@@ -896,10 +941,6 @@ mdl <- readRDS(model_filename)
 summary(mdl)
 
 # plots all transition specific smooth terms of one covariate
-
-plot_msm_smooth(mdl, variable = "age", type = "smooth")
-plot_msm_smooth(mdl, variable = "completed_mv_duration", type = "ti")
-plot_msm_smooth(mdl, variable = "tend", type = "ti")
 
 smooth_mv_duration <- plot_msm_smooth(mdl, variable = "completed_mv_duration", label = "Completed MV duration", type = "ti")
 
@@ -967,7 +1008,6 @@ ggsave(
 #####################################
 model_mgcv_filename <- "consulting05-2025-mv/code/models/dumps/model_mgcv.Rds"
 mdl <- readRDS(model_mgcv_filename)
-
 
 tensor_slice_5 <- tensor_slice_plot(mdl, mv_duration_value = 5)
 tensor_slice_5

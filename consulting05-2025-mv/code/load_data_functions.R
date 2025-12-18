@@ -799,34 +799,16 @@ correct_for_palliative_bias <- function(patient, threshold) {
                     ~ TRUE,
                 TRUE ~ FALSE
             ),
-            # go from most granular to least granular to not mutate mv_discontinued_date first and then do the succeeding if-else statements based on the mutated values
-            hospital_discharge_date = dplyr::case_when(
-                !is.na(mv_discontinued_date) &
-                    !is.na(death_date) &
-                    death_date <= mv_discontinued_date + threshold &
-                    !is.na(icu_discharge_date) &
-                    !is.na(hospital_discharge_date)
-                    ~ NA,
-                TRUE ~ hospital_discharge_date
-            ),
-            icu_discharge_date = dplyr::case_when(
-                !is.na(mv_discontinued_date) &
-                    !is.na(death_date) &
-                    death_date <= mv_discontinued_date + threshold &
-                    !is.na(icu_discharge_date)
-                    ~ NA,
-                TRUE ~ icu_discharge_date
-            ),
-            mv_discontinued_date = dplyr::case_when(
-                !is.na(mv_discontinued_date) &
-                    !is.na(death_date) &
-                    death_date <= mv_discontinued_date + threshold
-                    ~ NA,
-                TRUE ~ mv_discontinued_date
-            ),
-        )
-    
-    cat('adjusted patients:', sum(patient$palliative_extubation), '\n')
+            hospital_discharge_date = dplyr::if_else(palliative_extubation, as.Date(NA), hospital_discharge_date),
+            icu_discharge_date = dplyr::if_else(palliative_extubation, as.Date(NA), icu_discharge_date),
+            mv_discontinued_date = dplyr::if_else(palliative_extubation, as.Date(NA), mv_discontinued_date),
+            # ! Set mv_start_date to the icu admission date. 
+            #   This is required in case the patient does not have a mv_start_date (i.e. NA) but has a mv_discontinued_date
+            #   In this case, after setting mv_discontinued_date to NA, both date would be NA and the logic in the following code would remove this patient
+            mv_start_date = dplyr::if_else(palliative_extubation, icu_admission_date, mv_start_date)
+        ) 
 
-    patient
+    cat('adjusted patients:', sum(patient$palliative_extubation), ' of which some may be removed due to further filters...\n')
+
+    return(patient)
 }

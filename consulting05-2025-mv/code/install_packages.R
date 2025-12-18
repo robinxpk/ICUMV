@@ -1,4 +1,3 @@
-# View Plots:
 # install packages from below and restart VSCode (I guess)
 # If not working, check:
 # https://github.com/REditorSupport/vscode-R/wiki/Plot-viewer
@@ -6,8 +5,6 @@
 libs = c(
     "remotes", # Install R packages from github
     "survival",
-    # "etm",
-    # "mvna",
     "tidyverse",
     "ggplot2",
     "multicore", # used by mboost package for multicore cv
@@ -16,21 +13,18 @@ libs = c(
     "ggrepel", # Used in plots to avoid overlapping text labels
     "testthat", # For unit testing
     "DIZtools", # To evaluate NA == NA to TRUE
-    # "gamboostLSS",
     "mboost",
     "gratia", # For fitted smooth terms
     "discSurv", # For discrete survival (i.e. residual caclulation)
-    # "BayesLCA", # Package for LCA
     "GGally",
     "withr", # To securely open files and write content (used for logging)
     "knitr", # To write prettified log messages
     "assertthat", # For asserting statements that are vital
     "languageserver", # Required for R extension
-    # "mlr3", "mlr3learners", "mlr3viz", "randomForestSRC","pracma", # ML packages
-    # "flexsurv" # AFT for multi-state + with more distribution families, also some convenience functions
     "msm",
     "RhpcBLASctl",
-    "pammtools" # For Piecewise exponential models
+    "pammtools", # For Piecewise exponential models
+    "maps"
 )
 install.packages(libs)
 

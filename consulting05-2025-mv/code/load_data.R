@@ -9,28 +9,31 @@ load_data <- function(
     impute = TRUE, # Impute mv_discontinued_dates using Wolfgang's suggestions
     bias_correction_threshold = NA, # Sensitivityanalysis: Set to integer denoting number of days to consider patients that died that number of days after extubation (allow for variable to set these number of days?)
     low_protein_threshold = 0.8, # Threshold for protein intake to not be considered as having low protein intake
-    low_calorie_ratio_threshold = 0.7 # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
+    low_calorie_ratio_threshold = 0.7, # Threshold to identify if the caloric intake of a patient was low RELATIVE to his prescribed caloric intake
+    sas_data_path = "sasdata/", # Where to look for the input SAS-data
+    sas_encoding = "latin1", # SAS encoding
+    out_data_path = "consulting05-2025-mv/data/" # Where to store the output RDS data files
     ) {
-    # Libraries and references ---
+
+    # - Load Dependencies -
     library(ggplot2)
     source("consulting05-2025-mv/code/load_data_config.R")
     source("consulting05-2025-mv/code/load_data_functions.R")
 
-    ################################################## ICU ##################################################
+    # - Load Data Sets -
+    ## -- ICU --
     icu <- haven::read_sas(paste0(sas_data_path, "icuinfo.sas7bdat"), encoding = sas_encoding) |>
-        # Fix colnames
         rename_cols(rename_list = icu_rename_list) |>
-        # # Fix data encoding
         encode_cols(encoding_triplets = icu_encoding_triplets)
 
-    ################################################## DAILY ##################################################
+    ## -- Daily --
     # Data set containing info on the first 12 day in the ICU for each patient
     # Reduce to first 4 days to build variable of the (baseline) confounder model
-    # NOTE: All these values refer to the end of a day
     daily <- haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |>
         # Fix colnames
         rename_cols(rename_list = daily_rename_list) |>
-        # time is the renamed study_day which starts counting at 1. We start counting at time = 0. Thus, move time to start at 0 for daily data set, too
+        # time is the renamed study_day which starts counting at 1. We start counting at time = 0. 
+        # Thus, move time to start at 0 for daily data set, too
         dplyr::mutate(
             time = time - 1
         ) |>
@@ -46,11 +49,7 @@ load_data <- function(
             propofol = dplyr::if_else(is.na(propofol), 0, propofol)
         )
 
-    ################################################## Patient ##################################################
-    # Following fully based on preproc-data Script.
-    # NOTE: This is not a general pipeline.
-    # That is, e.g. I removed parts of the sanity checks where the original code could not find any cases.
-
+    ## -- Patient --
     patient <- haven::read_sas(paste0(sas_data_path, "patientinfo.sas7bdat"), encoding = sas_encoding) |>
         # Fix colnames
         rename_cols(rename_list = patient_rename_list)
@@ -65,14 +64,12 @@ load_data <- function(
         encode_cols(encoding_triplets = patient_encoding_triplets)
 
     if (filter_orig_variables) patient <- patient |> dplyr::select(!contains("orig_"))
-    # In case you want to check csv file containing the encodings (which is more easily to read)
-    # describe_variables(df = patient, df_name = "patient", output_file = "describe_patient.csv")
 
-    # Remove the time stamps from the date columns
+    ## -- Discretization of time --
     patient <- remove_timp_stamps_from_date_cols(patient)
 
-    # Sanity Checks ---
-    ## Patient - Data Set
+    # - Data Cleaning and Filtering -
+    # See README for details on how this works. 
     # Initially: 21_100 rows = patients
     removed_patient <- tibble::tibble(
         study_id = character(),
@@ -99,7 +96,6 @@ load_data <- function(
         )
 
     # 2) ICU admission before hospital admission
-    # -> 4 patient which we just remove
     removed_patient <- patient |>
         dplyr::filter(icu_admission_date < hospital_admission_date) |>
         add_to_be_removed(
@@ -109,13 +105,6 @@ load_data <- function(
         )
 
     # 3) hospital discharge before icu discharge?
-    # 5 patients discharged from hospital before being discharged from icu.
-    # 2 seem to be just inaccurateley timed in the system. Keep them.
-    patient |>
-        dplyr::filter(hospital_discharge_date < icu_discharge_date) |>
-        dplyr::select(study_id, hospital_discharge_date, icu_discharge_date) |>
-        dplyr::mutate(time_diff = icu_discharge_date - hospital_discharge_date)
-
     removed_patient <- patient |>
         dplyr::filter(hospital_discharge_date < icu_discharge_date) |>
         dplyr::select(study_id, hospital_discharge_date, icu_discharge_date) |>
@@ -227,9 +216,6 @@ load_data <- function(
         )
 
     # 12) Filter patients that have mv_discontinued_date AFTER icu_discharge_date
-    # NOTE: We give 1 day of possible deviation between the days. This difference may be due to inaccuracies in the times we removed
-    # i.e. a difference by 1h at 23.30 would shift the day by one. To account for this, we allow 1 day difference
-    # In those 1 day difference cases, we set the mv_discontinued_date to icu_discharge_date later on (not here)
     removed_patient <- patient |>
         dplyr::mutate(diff = as.numeric(difftime(mv_discontinued_date, icu_discharge_date, units = "days"))) |>
         dplyr::filter(diff > 1) |>
@@ -253,15 +239,15 @@ load_data <- function(
     # FIRST Filter of all patients to reduce computational burden in following data setup
     patient <- patient |>
         dplyr::filter(!study_id %in% removed_patient$study_id)
-    # Remove year 2010 as possible factor from patient df
+    # During the filter, we removed year 2010, but the factor levels are still there. Drop them
     patient$year <- droplevels(patient$year)
     
+    # - Palliative Bias Correction -
     if (!is.na(bias_correction_threshold)){
         patient = correct_for_palliative_bias(patient, bias_correction_threshold)
     }
 
-    # Create own new variables
-    # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
+    # - Variable creation - 
     patient <- patient |>
         add_censored_columns(censor_horizon = censor_horizon) |>
         add_days() |>
@@ -271,21 +257,7 @@ load_data <- function(
         patient = impute_possible_mvno_transition(patient)
     }
 
-    # Patients cannot go from mv:yes->icu_discharge, but this is observed in the data
-    # This is probably an error in the data. The above logic assigned a censored_type3 flag for those observations:
-    # For understanding, check:
-    # patient |> dplyr::filter(censored) |> dplyr::summarise(.by = c(end_of_obs_event, censored, censored_type1, censored_type3), n = dplyr::n())
-    # patient |> dplyr::filter(censored_type3) |> dplyr::summarise(.by = end_of_icu_event)
-    # Solutions:
-    # 1) Wolfgang suggested to impute a mv_discontinued data which removes the censored state. We choose the day right before the icu_discharge_date to be the mv_discontinued_date to avoid instant transitions
-    # --> Sets the censored flag to FALSE [keep censored_type3 anyway - see 2)]
-    # 2) We keep the censored_type3 flag such that we can do a "sensivity analysis" where we just censor those type3 censored patients
-    # patient = patient |>
-    #     dplyr::mutate(
-    #         mv_discontinued_date = dplyr::if_else(censored_type3, icu_discharge_date - 1, mv_discontinued_date),
-    #         censored = dplyr::if_else(censored_type3, FALSE, censored)
-    #     )
-
+    # - SECOND Filter of patients based on created variables -
     # Filter those who did not spend at least mindays_icu days in icu
     removed_patient <- patient |>
         dplyr::filter(icu_days < mindays_icu) |>
@@ -321,9 +293,6 @@ load_data <- function(
         dplyr::filter(!study_id %in% removed_patient$study_id)
 
     # Asserts ---
-    # TODO: Add assert case to check everything went fine here
-    # Check that mv_discontinued_date is 1 day before icu_discharge_date where censored_type3 and no NAs and no censored
-
     # Check that none of the date columns contain an error_date_flag (value that singals something went wrong in the variable assignment)
     has_error_date_flag <- (patient |> dplyr::filter(dplyr::if_any(dplyr::ends_with("_date"), ~ .x == error_date_flag)) |> nrow()) != 0
     assertthat::assert_that(!has_error_date_flag, msg = paste("at least one date column contains the error date flag value:", error_date_flag))
@@ -371,11 +340,6 @@ load_data <- function(
     # Check that mv_duration is not larger than icu_days
     has_mv_duration_longer_than_icu_days <- (patient |> dplyr::filter(mv_duration > icu_days) |> nrow()) != 0
     assertthat::assert_that(!has_mv_duration_longer_than_icu_days, msg = "some patients have a longer mv_duration than icu_days")
-    # patient |>
-    # dplyr::mutate(issue = mv_duration > icu_days) |>
-    # ggplot() +
-    # geom_point(aes(x = mv_duration, y = icu_days, color = issue)) +
-    # facet_wrap(~end_of_icu_event)
 
     # Check how many missing events exist, i.e. for how many ppl we neither have a date of icu discharge nor a time of death. All these cases have to be censored
     is_censored_if_absorbing_states_NA <- patient |>
@@ -518,12 +482,7 @@ load_data <- function(
     assertthat::assert_that(has_only_patients_with_mv, msg = "There are patients without MV in the data set.")
 
 
-    # Finally, add time columns for the journey of a patient:
-    # NOTE: We assume that each transition takes place at 23.59 o'clock of the corresponding day
-    # That means: If a patient has the same mv_start_date and mv_discontinued_date, the mv duration is 1 day
-    # !! -- NOTE: In general:
-    # If time > 60, this implies the event took place after censoring! Thus, we can set all times that are larger than 60 to NA because - for our consideration - these events did not take place
-
+    # - Creation of Time Variable -
     # Course of a patient is fully described by:
     # 0) Hospital admission date: Date when we start recording his journey
     # 1) ICU admission date: Date when he is admitted to icu. This is where t = 0
@@ -559,7 +518,6 @@ load_data <- function(
             hospital_discharge_time = dplyr::if_else(hospital_discharge_time > censor_horizon, NA, hospital_discharge_time)
         )
 
-    # TODO: Put this into the above mutat call
     # Following the censoring logic, we have cases where a patient's journey is censored even before reaching the censorig horizon
     # This is the case if patient is discharged while mv:yes
     # Thus, remove icu_discharge_time and hospital_discharge_time for those cases
@@ -589,14 +547,11 @@ load_data <- function(
             )
         )
 
-    ### Replace start here ---
     # Remove all event times after censoring time, if present
-    # NOTE: Do this here to not interfer with Wolfgangs imputation. Put this into function of time creation too!
-    # TODO: Same function as used to remove death times. Put logic into function and replace here and in other place (add_censored_columns)!
+    # NOTE: Do this here to not interfer with Wolfgangs imputation.
     entries_to_na_long <- patient |>
         dplyr::rename(cens = censored_time) |>
         tidyr::pivot_longer(
-            # NOTE: the starts_with flag is necessary for unit tests to work
             cols = ends_with("time") & !starts_with("true"),
             names_to = "event",
             values_to = "event_time"
@@ -610,7 +565,7 @@ load_data <- function(
         unlist() |>
         unname()
 
-    # NOTE: To replace the corresponding ectires with NA, we do not use dplyr::rowwise(), we apply dplyr::join bc rowwise if often pretty inefficient
+    # NOTE: To replace the corresponding entries with NA, we do not use dplyr::rowwise(), we apply dplyr::join bc rowwise if often pretty inefficient
     # entires_to_na contains the event and the date which takes place at the same time as death
     # ONLY these are supposed to be replaced in the original data set.
     # This has to be considered when using tidyr::pivot_wider() because this function implicitly creates NAs by widening the long data
@@ -638,10 +593,6 @@ load_data <- function(
         )
 
     patient[patient$study_id %in% entries_with_na$study_id, colnames_to_replace] <- entries_with_na[, colnames_to_replace]
-    ### ---------------- Replace end here
-
-
-
 
     # Check that censored_time was created correctly
     # 1) No 99 in censored_time
@@ -650,47 +601,16 @@ load_data <- function(
     # 2) No -1 in censored_time
     has_neg1_in_censored_time <- (patient |> dplyr::filter(censored_time == -1) |> nrow()) != 0
     assertthat::assert_that(!has_neg1_in_censored_time, msg = "-1 in censored_time. This indicates that no case of the case_when() in variable creation.")
-
     # Check that no time is larger than the censoring horizon
     has_time_larger_censor_horizon <- (patient |> dplyr::filter(dplyr::if_any(ends_with("_time"), ~ .x > censor_horizon)) |> nrow()) != 0
     assertthat::assert_that(!has_time_larger_censor_horizon, msg = paste0("At least one time variable is larger than the censoring horizon of ", censor_horizon, " days."))
 
+    # Remove unncessary columns and reorder
     patient <- patient |>
-        # TODO: Comment following line for more info in output df if needed
         dplyr::select(-c(contains("_date"), contains("_event"), contains("_auxiliary"))) |>
         dplyr::select(study_id, contains("id"), contains("_time"), everything())
 
-    # The View() function may display NAs as "Invalid Number". This is supposed to be due to how View displays values
-    # However, "Invalid Number"-values may be NAs, NaNs, or Infs. To Ensure we just have one type of missingness, run Check
-    # As sanity check:
-    is_all_NAs_df <- patient |>
-        dplyr::summarise(
-            across(
-                ends_with("_time"),
-                list(
-                    any_na   = ~ any(is.na(.x)),
-                    any_nan  = ~ any(is.nan(.x)),
-                    any_inf  = ~ any(is.infinite(.x))
-                ),
-                .names = "{.col}_{.fn}"
-            )
-        ) |>
-        tidyr::pivot_longer(
-            cols = contains("any"),
-            names_to = c("event", "check"),
-            names_pattern = "(.*)_time_any_(.*)",
-            values_to = "contains"
-        )
-    # dplyr::summarise(
-    #     .by = check,
-    #     na = any(contains),
-    #     nan = any(contains),
-    #     inf = any(contains)
-    # )
-    is_all_NAs <- any(is_all_NAs_df$contains[is_all_NAs_df$check == "na"]) && !any(is_all_NAs_df$contains[is_all_NAs_df$check %in% c("nan", "inf")])
-    assertthat::assert_that(is_all_NAs, msg = "During time creation on the patient data set, some NAN or Inf values were created.")
-
-    ### Append ICU data on patient
+    # - Append ICU data on patient -
     # Reduce ICU data set to relevant columns
     icu <- icu |> dplyr::select(
         icu_id, hospital_name, hospital_beds, city, country_id
@@ -711,10 +631,9 @@ load_data <- function(
     has_same_names_patient_and_icu <- any(stringi::stri_detect_fixed(names(patient), "_from_icu_df"))
     assertthat::assert_that(!has_same_names_patient_and_icu, msg = "During left_join of icu onto patient, there appeared to be identical column names. Check if this is redundant information and remove or fix the name clash")
 
-    # --- patient long format ---
+    # Create LONG version of patient data set
     patient_long <- patient |>
         tidyr::pivot_longer(
-            # cols = c(
             #     # Course of a patient is fully described by:
             #         # 1) Hospital admission date: Date when we start recording his journey
             #         # 2) ICU admission date: Date when he is admitted to icu. This is where t = 0
@@ -732,7 +651,6 @@ load_data <- function(
             #     "death_time",               # step 5).2
             #     "hospital_discharge_time",   # step 6)
             #     "censored_time"            # step 7) time when observation is censored (if ever)
-            # ),
             cols = ends_with("time"),
             names_to = "event_type",
             names_pattern = "(.*)_time",
@@ -742,10 +660,9 @@ load_data <- function(
         dplyr::arrange(study_id, time) |> # Ensure events are ordered correctly
         dplyr::select(study_id, contains("id"), time, event_type, , everything())
 
-    # Create time-varying mv_duration
+    # - Create time-varying mv_duration -
     # To avoid identical time scale, consider the mv_duration AFTER MV has been discontinued!
     # That is, the time varying variable does not track the duration of MV so far, but tracks the total duration of MV after MV has been discontinued
-    # TODO: Put into function
     patient_long <- patient_long |>
         dplyr::group_by(study_id) |>
         # For each patient, identify the time at which mv was discontinued (if ever)
@@ -768,95 +685,11 @@ load_data <- function(
     assertthat::assert_that(!NAs_in_completed_mv_duration, msg = "NAs in completed_mv_duration")
 
 
-    ##########################################################################################################
-    ########################################## Merge DAILY into patient / patient_long #######################
-    ##########################################################################################################
-    # TODO: Check that no NAs where other asserts are
-    # TODO: Check that nutrition route only contains oral or parenteral
-
+    # - Adding daily information - 
     # Reduce daily to the study_ids that remain relevant
+    # NOTE: We filtered incomplete cases before, such that daily only consists of complete cases
     daily <- daily |>
         dplyr::filter(study_id %in% patient$study_id)
-
-    # NOTE: We filtered incomplete cases before, such that daily only consists of complete cases
-
-    daily_adv_events <- haven::read_sas("sasdata/obsinfo.sas7bdat", encoding = sas_encoding) |> 
-        rename_cols(rename_list = daily_rename_list) |>
-        # time is the renamed study_day which starts counting at 1. We start counting at time = 0. Thus, move time to start at 0 for daily data set, too
-        dplyr::mutate(
-            time = time - 1
-        ) |>
-        # Reduce to first 4 days
-        encode_cols(encoding_triplets = daily_encoding_triplets) 
-    daily_adv_events = daily_adv_events |>  
-        # Reduce daily to some columns that look fairly interesting as marker for hidden markov
-        dplyr::select(
-            study_id, 
-            time, 
-            pn_amino_protein,
-            pn_amino_calories,
-            non_protein_calories,
-            protein_grams,
-            iv_glucose_kcal,
-            en_kcal,
-            total_calories_kcal,
-            # daily_kcal_presc,
-            insulin
-        )
-
-    adv_events <- patient_long |> 
-        dplyr::full_join(
-            daily_adv_events,
-            by = c("study_id", "time"),
-            suffix = c("", "_daily")
-        ) |> 
-        dplyr::arrange(study_id, time) |> 
-        dplyr::filter(time <= max(daily_adv_events$time)) |> 
-        dplyr::group_by(study_id) |> 
-        # Fill now missing entries with above value. 
-        # NOTE: All subjects have an event at time = 0 and daily starts at day 1 (i.e. time 0) s.t. all patients have one row to copy from
-        tidyr::fill(
-            .direction = "down", 
-            c(icu_id, 
-                combined_icu_id, 
-                country_id, 
-                event_type, 
-                year, 
-                sistersite, 
-                sex, 
-                age, 
-                admission_type, 
-                primary_diagnosis, 
-                apache_score,
-                mv_duration, 
-                time_until_icu, 
-                hospital_name, 
-                hospital_beds,
-                hospital_days,
-                icu_days,
-                city
-            )
-        ) |> 
-        # tidyr::fill(.direction = "down", all_of(daily_info_not_in_patient)) |> 
-        dplyr::ungroup() |> 
-        dplyr::select(-completed_mv_duration) |> 
-        dplyr::filter(
-            event_type %in% c(
-                "icu_admission", 
-                "mv_start", 
-                "mv_discontinued",
-                "death")
-        ) |> 
-    dplyr::group_by(study_id) |> 
-    dplyr::mutate(
-        # position of first mv_discontinued in each study_id
-        first_mv_disc = match("mv_discontinued", event_type)
-    ) |> 
-    # keep only rows up to (and including) that first mv_discontinued
-    dplyr::filter(dplyr::row_number() <= first_mv_disc | is.na(first_mv_disc)) |> 
-    dplyr::ungroup()
-
-#####################################   
 
     # Create / fix variables of interest
     daily <- daily |>
@@ -865,92 +698,14 @@ load_data <- function(
             # - weight: use for "per kg" variables
             weight_kg = mean(weight_kg), # weight should not really vary over the 4 days anyway
             # - route of nutrition (number of days with oral or parenteral nutrition between days 0-4 post admission)
-            # Variable: oral_nutrition_yn
-            # TODO: Put into categorical variable: oral, parenteral, missing
             n_days_oral_nutrition_d1_4 = sum(has_oral_nutrition),
             # - number of days with protein intake < 0.8 g/kg day
-            # Variable: totalprotein !! RENAME (missing at 2426 cases: daily |> dplyr::filter(is.na(totalprotein)) |> dplyr::summarise(.by = study_id) |> nrow())
-            # TODO: totalprotein / kg
             n_days_low_protein_intake_d1_4 = sum(total_protein_g / weight_kg < low_protein_threshold),
             # - numer of days with a calorie intake > 70% of target between days 0-4 post admission
-            # Variable: totalcalories !! RENAME
             n_days_low_calorie_intake_d1_4 = sum(total_calories_kcal / goal_calories_kcal < low_calorie_ratio_threshold),
             # - number of days with propofol therapy between days 0-4 post admission
-            # Variable: propofol_yn (25 missing)
             n_days_propofol_d1_4 = sum(propofol > 0)
         )
-
-    # dplyr::mutate(
-    #     nutrition_route = as.factor(dplyr::case_when(
-    #         has_oral_nutrition == TRUE ~ "oral",
-    #         has_oral_nutrition == FALSE ~ "parenteral",
-    #         is.na(has_oral_nutrition) ~ "missing",  # Should not appear
-    #         TRUE ~ NA                               # Should not appear
-    #     ))
-    # ) |>
-    # # ! Nutze Anteile an beobachteten Tagen, weil NAs in Tagen möglich und dann cumsum NAs oder 0 für Nas
-    # dplyr::mutate(
-    #     n_days_propofol_tv = cumsum(propofol > 0),
-
-    #     # For how many of the passed days was the protein consumption low?
-    #     # ISSUE: How to deal with NAs? --> Either NAs are counted as day of high enough protein intake (NA as 1) or not (NA as 0)
-    #     # SOLUTION: Use ratio of low protein days relative to number of recorded days
-    #         # Not sure if I should also include the number of days I have information on...
-    #         # bc then: ratio = 0.5 for 2 days is different to 0.5 for 4 days
-    #     has_protein = !is.na(total_protein_g),
-    #     n_days_protein_measured = cumsum(has_protein),
-    #     # Was protein consumption below the threshold on a given day
-    #     low_protein = total_protein_g / weight_kg < low_protein_threshold,
-    #     n_days_low_protein_tv = cumsum(tidyr::replace_na(low_protein, 0)),
-    #     # --- Variable of interest ---
-    #     # Of how many of the measured days was the protein low
-    #     low_protein_day_ratio_tv = n_days_low_protein_tv / n_days_protein_measured,
-
-    #     # Same logic as above...
-    #     has_calories = !is.na(total_calories_kcal),
-    #     n_days_calories_measured = cumsum(has_calories),
-    #     low_calories = total_calories_kcal / goal_calories_kcal < low_calorie_ratio_threshold,
-    #     n_days_low_calories_tv = cumsum(tidyr::replace_na(low_calories, 0)),
-    #     low_calorie_day_ratio_tv = n_days_low_calories_tv / n_days_calories_measured,
-
-    #     .by = study_id
-    # )
-    # # dplyr::select(
-    # #     -c(has_oral_nutrition, n_days_protein_measured, n_days_calories_measured)
-    # # )
-
-    # MAYBE: Impute missing values using total_calories or goal_calories? And then put probability of having reaching the limit?
-    # Add probability to days; maybe also include disease or something? Not sure... Also, how does that behave with future model I fit? Do I need to consider the uncertainty somehow? (Bayes? lol)
-    # Use imputation (paper) and then argue that the resulting error is not too relavent bc relatively little number of cases have missing info BUT can I quantify this error somehow? Espeically the error on top of the final result?
-    # ISSUE: Some total_protein_g values are unreasonably low, I guess...
-    # That is, some values are below 1 while total_calories_kcal are well above 500. Wtf..
-    # Idea FOR NOW: Also impute these values which seem rather odd BECAUSE these are pretty low...
-    # Check:  daily |> dplyr::mutate(low = total_protein_g < 1) |> ggplot(aes(x = total_calories_kcal, y = total_protein_g, color = nutrition_route)) + geom_point() + facet_wrap(~low, scales = "free")
-
-    # TODO: REMOVE:
-    # For now, filter IDs where protein_g or calories are missing
-
-    # has_NA_in_factor_variable = any(daily |> dplyr::summarise(across(where(is.factor), ~ anyNA(.), .names = "has_NA_{.col}")))
-    # assertthat::assert_that(!has_NA_in_factor_variable, msg = "The DAILY data set contains NAs in a factor variable. This should not be the case. Instead, use factor 'missing' to replace NAs.")
-
-    # Clean relevant variables
-
-
-    ## 2) Assert cases for daily
-
-    # 3) Merge daily and patient long
-    # Note: Add to LONG format because new variables may be time-varying
-    # Also: Use LOCF join bc not all c(study_id, time) combinatios may exist in the patient_long
-    # patient_info_not_in_daily = setdiff(names(patient_long), names(daily))
-    # daily_info_not_in_patient = setdiff(names(daily), names(patient_long))
-
-
-    # TODO: Put this check into one function call. Should be pretty easy there
-    # Check if this code removes NAs in patient_long where NAs should actually be...
-    # Not sure if this might fill NAs where observations are actually missing
-    # has_NA_prior_patient_long = is.na(patient_long)
-    # patient_long_prior_names = names(patient_long)
-    # patient_long_prior_rows = (patient_long |> dplyr::mutate(row_id = paste0("id:", study_id, "_t:", time)))$row_id
 
     patient_long <- patient_long |>
         dplyr::left_join(
@@ -964,31 +719,8 @@ load_data <- function(
             n_days_low_protein_intake_d1_4 = as.factor(n_days_low_protein_intake_d1_4),
             n_days_oral_nutrition_d1_4 = as.factor(n_days_oral_nutrition_d1_4)
         )
-    # dplyr::full_join(
-    #     daily,
-    #     by = c("study_id", "time"),
-    #     suffix = c("", "_daily")
-    # ) |>
-    # dplyr::arrange(study_idime) |>
-    # dplyr::group_by(study_id) |>
-    # # Fill now missing entries with above value.
-    # # NOTE: All subjects have an event at time = 0 and daily starts at 1 s.t. all patients have one row to copy from
-    # tidyr::fill(.direction = "down", patient_info_not_in_daily) |>
-    # tidyr::fill(.direction = "down", daily_info_not_in_patient) |>
-    # dplyr::ungroup()
 
-    # has_same_patient_NAs = all(has_NA_prior_patient_long == is.na(patient_long |> dplyr::filter(paste0("id:", study_id, "_t:", time) %in% patient_long_prior_rows) |> dplyr::select(dplyr::all_of(patient_long_prior_names))))
-    # TODO assertthat...
-    # TODO has_same_NAs_daily =
-    # TODO Check that no _daily in resulting df. Else, name clash --> redundant info or different info, but resolve name clash
-    # TODO: has_oral_nutrition contains NA bc we actually have no information here... How do I handle this?
-
-    # remove = daily |> dplyr::filter(is.na(total_protein_g) | is.na(total_calories_kcal)) |> dplyr::summarise(.by = study_id)
-    # patient = patient |> dplyr::filter(!study_id %in% remove$study_id)
-    # patient_long = patient_long |> dplyr::filter(!study_id %in% remove$study_id)
-
-
-    ## 4) Assert Cases for newly created variables
+    ## Assert Cases for newly created variables
     has_NA_in_factor_variable <- any(patient_long |> dplyr::summarise(across(where(is.factor), ~ anyNA(.), .names = "has_NA_{.col}")))
     assertthat::assert_that(!has_NA_in_factor_variable, msg = "The final patient_long data set contains NAs in a factor variable. This should not be the case. Instead, use factor 'missing' to replace NAs.")
 

@@ -873,10 +873,10 @@ plot_msm_smooth <- function(model,
   # Define desired order for facets
   desired_order <- c(
   "ICU: MV → ICU: No MV",
-  "ICU: No MV → Hospital", 
-  "Hospital → Hospital Discharge",
   "ICU: MV → Death",
+  "ICU: No MV → Hospital", 
   "ICU: No MV → Death",
+  "Hospital → Hospital Discharge",
   "Hospital → Death"
 )
   
@@ -890,7 +890,7 @@ plot_msm_smooth <- function(model,
   # Create plot
   p <- ggplot(plot_data, aes(x = x, y = fit)) +
     geom_line(linewidth = 1, color = "blue") +
-    facet_wrap(~ transition, scales = "free_y", ncol = length(unique(descriptive_transitions))/2) +
+    facet_wrap(~ transition, scales = "free_y", nrow = length(unique(descriptive_transitions))/2) +
     labs(
       x = label,
       y = "Effect on log-odds" 
