@@ -92,31 +92,6 @@ After loading both data sets, the `orig`- filter is applied to the `patient` dat
 To be able to fully track the removed patients, we create a `tibble` in which we save all patients we removed. We save an identifier, `study_id`, the reason / cause for removing the patient, `cause`, and a `comment` which we can use to make arbitrary notes. 
 The `add_to_removed`-function is merely a clean way to keep adding more entries to the `removed_patient` data frame. 
 
-### Palliative Bias Correction ###
-
-### Variable Creation ###
-    # Create own new variables
-    # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
-
-    # Create own new variables
-    # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
-
-    # The View() function may display NAs as "Invalid Number". This is supposed to be due to how View displays values
-    # However, "Invalid Number"-values may be NAs, NaNs, or Infs. To Ensure we just have one type of missingness, run Check
-    # NOTE: ALL durations are (date_end - date_start + 1) because we consider a state to occur at 00:00Uhr and go until 23:59. Thus, sames dates --> 1 day of duration
-
-### Data Imputation ###
-
-Following the data imputation, a brief second filter step follows. This filter is run only now as it requires newly created variables. 
-Then, we also included a bunch of `assert`-cases. These turned out to be extremely useful. 
-
-### Creation of Time Variable ###
-So far, the data still contains exact event times. We are only interested in the days after ICU admission as our time variable. 
-
-By design, we set the `icu_admission_time = 0` as this corresponds to day $1$. Then, any further time period is obtained by building the difference between the dates. Note that all date-differences require an additional `+1` to be correct, *except* for the MV start date where we assume patients may be immediately ventilated. 
-
-For those patients who are considered to be type-$3$-censored, we also remove all times following after the censoring day. Then, the censoring time is implicitly accounted for in the next code section. 
-
 ### Long Data Format ###
 The long data format is required to build our start-stop format on. In essence, it is a data long-format of the `patient` data set where each patient now has multiple rows, one for each transition the subject experienced. 
 Note that some variables are only contained in the long format, e.g. `completed_MV_duration`. Since this is a time varying variable, it does not make sense to add it to the wide data format. Also, only `patient_long` contains the nutritional information from `daily`. The wide format does not. 

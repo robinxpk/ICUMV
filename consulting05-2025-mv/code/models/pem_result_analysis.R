@@ -723,14 +723,7 @@ plot_tensor = df_plot |>
   ) + 
 
   facet_wrap(~ transition, labeller = global_labeller) +
-
-  theme_minimal(base_size = 14) +
-  theme(
-    panel.grid = element_blank(),#element_line(color = "grey90"),
-    strip.background = element_rect(fill = "white", colour = NA),
-    strip.text = element_text(face = "bold"),
-    legend.position = "right"
-  )
+  plot_settings
 
 ggsave(
   filename = paste0(plot_dir, "linear_predictor_tensor.png"),  # used to be "pem_result_3d_plot.png"
@@ -911,14 +904,7 @@ ggplot( aes(x = tend,
     labels = function(x) x + 3
   ) + 
   facet_wrap(~ transition, labeller = global_labeller) +
-
-  theme_minimal(base_size = 14) +
-  theme(
-    panel.grid = element_blank(),#element_line(color = "grey90"),
-    strip.background = element_rect(fill = "white", colour = NA),
-    strip.text = element_text(face = "bold"),
-    legend.position = "right"
-  )
+  plot_settings
 
 ggsave(
   filename = paste0(plot_dir, "hazard_ratio_3d_from_1_and_2_pe2.png"), 
