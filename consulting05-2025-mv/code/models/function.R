@@ -1306,48 +1306,33 @@ add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha, o
 }
 
 
-get_hazard_ratios = function(ndf, ref_model, cmp_model, ci = FALSE, nsim = 100, alpha = 0.05, pal_bias_days = 2, obs_start_day = 4){
-  get_hazard_ci = function(newdata, ref_model, cmp_model, nsim, alpha){
-      get_sim_fit_mat = function(newdata, object, nsim){
-        X     <- mgcv::predict.gam(object, newdata = newdata, type = "lpmatrix")
-        coefs <- coef(object)
-        V     <- object$Vp
+get_hazard_ratios = function(ndf, ref_ped, ref_model, cmp_ped, cmp_model, ci = FALSE, B= 100, alpha = 0.05, obs_start_day = 4){
+  get_hazard_ci = function(newdata, ref_ped, cmp_ped, B, alpha){
+    browser()
+    available_ids = intersect(unique(ref_ped$id), unique(cmp_ped$id))
+    for (b in 1:B){
+        sampled_ids = sample(available_ids, size = length(available_ids), replace = TRUE)
+        ref_sampled_ped = ref_ped |> dplyr::filter(id %in% sampled_ids)
+        cmp_sampled_ped = cmp_ped |> dplyr::filter(id %in% sampled_ids)
+    
+        ref_sampled_model = fit_mgcv(ref_sampled_ped)
+        cmp_sampled_model = fit_mgcv(cmp_sampled_ped)
 
-        # Use object to identify used family which contains the link / respose function
-        fam = object$family
-        sim_coef_mat <- mvtnorm::rmvnorm(nsim, mean = coefs, sigma = V)
-        sim_fit_mat <- apply(sim_coef_mat, 1, function(z) fam$linkinv(X %*% z))
+        ref_sim_haz = predict(ref_sampled_model, newdata = newdata, type = "response")
+        cmp_sim_haz = predict(cmp_sampled_model, newdata = newdata, type = "response")
+    
+        sim_hr = cmp_sim_haz / ref_sim_haz
+    
+        if (b == 1){
+            sim_hr_mat = matrix(NA, nrow = nrow(newdata), ncol = B)
+        }
+        sim_hr_mat[, b] = sim_hr
+    } 
+    newdata$hr_lower <- apply(sim_hr_mat, 1, quantile, probs = alpha / 2, na.rm = TRUE)
+    newdata$hr_upper <- apply(sim_hr_mat, 1, quantile, probs = 1 - alpha / 2, na.rm = TRUE)
+    return(newdata)
+  }
 
-        return(sim_fit_mat)
-      }
-      ref_sim_fit_mat = get_sim_fit_mat(newdata, ref_model, nsim)
-      cmp_sim_fit_mat = get_sim_fit_mat(newdata, cmp_model, nsim)
-
-      # create list with replicated newdata
-      nlst <- as.list(replicate(nsim, newdata[,c("tend", "transition", "completed_mv_duration", "from", "to")], simplify=F))
-
-      # add cumu-hazard in each element and calculate trans_prob with perturbed hazards
-      nlst <- lapply(1:nsim, function(i) {
-        ref_sim_ndf = cbind(nlst[[i]], hazard = ref_sim_fit_mat[, i]) 
-        cmp_sim_ndf = cbind(nlst[[i]], hazard = cmp_sim_fit_mat[, i]) 
-
-        ref_sim_ndf  = enforce_deterministic_mvyes_hazards(ref_sim_ndf, obs_start_day = obs_start_day)
-        cmp_sim_ndf  = enforce_deterministic_mvyes_hazards(cmp_sim_ndf, obs_start_day = obs_start_day)
-        # For the palliative bias model, additionally enforce hazard of 0 the first two days someone is discharged from mv:yes
-        cmp_sim_ndf[cmp_sim_ndf$from == "2" & cmp_sim_ndf$to == "5" & 2 + cmp_sim_ndf$completed_mv_duration >= cmp_sim_ndf$tend + (obs_start_day - 1), "hazard"] = 0
-        cmp_sim_ndf[cmp_sim_ndf$from == "1" & cmp_sim_ndf$to == "5" & 1 + cmp_sim_ndf$completed_mv_duration >= cmp_sim_ndf$tend + (obs_start_day - 1), "hazard"] = 0
-
-        nlst[[i]] <- cbind(nlst[[i]], hazard_ratio = cmp_sim_ndf$hazard / ref_sim_ndf$hazard) # add hazard
-        nlst[[i]]
-      })
-
-      sim_haz <- do.call(cbind, lapply(nlst, function(df) df$hazard_ratio))
-      # NAs may occur in ratio if both hazards were 0
-      newdata$hr_lower <- apply(sim_haz, 1, quantile, probs = alpha / 2, na.rm = T)
-      newdata$hr_upper <- apply(sim_haz, 1, quantile, probs = 1 - alpha / 2, na.rm = T)
-
-      newdata
-      }
   ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
   ref_ndf = cmp_ndf = ndf
   ref_ndf$hazard = predict(ref_model, newdata = ndf, type = "response") 
@@ -1365,7 +1350,7 @@ get_hazard_ratios = function(ndf, ref_model, cmp_model, ci = FALSE, nsim = 100, 
     dplyr::mutate(hazard_ratio = hazard_cmp / hazard)
 
   if (ci){
-    ndf = get_hazard_ci(ndf, ref_model, cmp_model, nsim, alpha)
+    ndf = get_hazard_ci(ndf, ref_ped, cmp_ped, B, alpha)
   }
   return(ndf)
 }

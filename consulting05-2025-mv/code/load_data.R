@@ -16,7 +16,6 @@ load_data <- function(
     ) {
 
     # - Load Dependencies -
-    library(ggplot2)
     source("consulting05-2025-mv/code/load_data_config.R")
     source("consulting05-2025-mv/code/load_data_functions.R")
 

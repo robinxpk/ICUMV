@@ -10,12 +10,11 @@ library(dplyr)
 library(tidyr)
 library(survival)
 library(ggplot2)
-setwd("/home/icuanalyses")
 source("consulting05-2025-mv/code/models/function.R")
-source("/home/icuanalyses/consulting05-2025-mv/code/plot_helper.R")
+source("consulting05-2025-mv/code/plot_helper.R")
 
 # Load data
-patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds") 
+patient_long <- readRDS("consulting05-2025-mv/data/patient_long.Rds")
 patient_transitions <- create_model_df(patient_long)
 ped <- create_ped_data(patient_transitions) 
 

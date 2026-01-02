@@ -24,6 +24,7 @@ libs = c(
     "msm",
     "RhpcBLASctl",
     "pammtools", # For Piecewise exponential models
+    "viridis", # Color maps
     "maps"
 )
 install.packages(libs)
