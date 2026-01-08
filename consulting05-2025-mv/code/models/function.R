@@ -1306,15 +1306,16 @@ add_trans_ci <- function(newdata, object, diag_transition_matrix, nsim, alpha, o
 }
 
 
-get_hazard_ratios = function(ndf, ref_ped, ref_model, cmp_ped, cmp_model, ci = FALSE, B= 100, alpha = 0.05, obs_start_day = 4){
-  get_hazard_ci = function(newdata, ref_ped, cmp_ped, B, alpha){
-    browser()
-    available_ids = intersect(unique(ref_ped$id), unique(cmp_ped$id))
-    for (b in 1:B){
-        sampled_ids = sample(available_ids, size = length(available_ids), replace = TRUE)
+get_hazard_ratios = function(ndf, ref_ped, ref_model, cmp_ped, cmp_model, ci = FALSE, B= 100, bootstrap_size = 10000, alpha = 0.05, obs_start_day = 4){
+  get_hazard_ci = function(newdata, ref_ped, cmp_ped, B, bootstrap_size, alpha){
+
+    run_bootstrap_sample = function(seed, bootstrap_size, available_ids, ref_ped, cmp_ped){
+        set.seed(seed)
+        sampled_ids = sample(available_ids, size = bootstrap_size, replace = FALSE)
+
         ref_sampled_ped = ref_ped |> dplyr::filter(id %in% sampled_ids)
         cmp_sampled_ped = cmp_ped |> dplyr::filter(id %in% sampled_ids)
-    
+
         ref_sampled_model = fit_mgcv(ref_sampled_ped)
         cmp_sampled_model = fit_mgcv(cmp_sampled_ped)
 
@@ -1322,39 +1323,60 @@ get_hazard_ratios = function(ndf, ref_ped, ref_model, cmp_ped, cmp_model, ci = F
         cmp_sim_haz = predict(cmp_sampled_model, newdata = newdata, type = "response")
     
         sim_hr = cmp_sim_haz / ref_sim_haz
-    
-        if (b == 1){
-            sim_hr_mat = matrix(NA, nrow = nrow(newdata), ncol = B)
-        }
-        sim_hr_mat[, b] = sim_hr
-    } 
+    }
+
+    available_ids = intersect(unique(ref_ped$id), unique(cmp_ped$id))
+    bootstrap_fits = foreach(
+            seed = 1:B,
+            .combine = "c",
+            .inorder = FALSE # allow out-of-order completion
+            # .errorhandling = "remove", # drop failed iterations automatically; ! Comment out for debuggin!
+            # .packages = c("mgcv"), # packages needed on workers
+            # .export = c("fit_mgcv") # objects/functions used
+        ) %dorng% {
+            list(run_bootstrap_sample(
+                seed = seed, 
+                bootstrap_size = bootstrap_size,
+                available_ids= available_ids, 
+                ref_ped = ref_ped, 
+                cmp_ped = cmp_ped 
+            )) 
+        }   
+
+    sim_hr_mat = matrix(NA, nrow = nrow(newdata), ncol = B)
+    for (b in 1:B){
+        sim_hr_mat[, b] = bootstrap_fits[[b]]
+    }
+
     newdata$hr_lower <- apply(sim_hr_mat, 1, quantile, probs = alpha / 2, na.rm = TRUE)
     newdata$hr_upper <- apply(sim_hr_mat, 1, quantile, probs = 1 - alpha / 2, na.rm = TRUE)
+
     return(newdata)
   }
 
   ndf = ndf |> dplyr::mutate(from = sub("->(.*)", "", transition), to = sub("(.*)->", "", transition)) 
-  ref_ndf = cmp_ndf = ndf
-  ref_ndf$hazard = predict(ref_model, newdata = ndf, type = "response") 
-  cmp_ndf$hazard = predict(cmp_model, newdata = ndf, type = "response") 
+#   ref_ndf = cmp_ndf = ndf
+#   ref_ndf$hazard = predict(ref_model, newdata = ndf, type = "response") 
+  ndf$hazard = predict(ref_model, newdata = ndf, type = "response") 
+#   cmp_ndf$hazard = predict(cmp_model, newdata = ndf, type = "response") 
+  ndf$hazard_cmp = predict(cmp_model, newdata = ndf, type = "response") 
 
-  ref_ndf = enforce_deterministic_mvyes_hazards(ref_ndf, obs_start_day = obs_start_day)
-  cmp_ndf = enforce_deterministic_mvyes_hazards(cmp_ndf, obs_start_day = obs_start_day)
+#   ref_ndf = enforce_deterministic_mvyes_hazards(ref_ndf, obs_start_day = obs_start_day)
+#   cmp_ndf = enforce_deterministic_mvyes_hazards(cmp_ndf, obs_start_day = obs_start_day)
   # For the palliative bias model, additionally enforce hazard of 0 the first two days someone is discharged from mv:yes
-  cmp_ndf[cmp_ndf$from == "2" & cmp_ndf$to == "5" & 2 + cmp_ndf$completed_mv_duration >= cmp_ndf$tend + (obs_start_day - 1), "hazard"] = 0
-  cmp_ndf[cmp_ndf$from == "1" & cmp_ndf$to == "5" & 1 + cmp_ndf$completed_mv_duration >= cmp_ndf$tend + (obs_start_day - 1), "hazard"] = 0
+#   cmp_ndf[cmp_ndf$from == "2" & cmp_ndf$to == "5" & 2 + cmp_ndf$completed_mv_duration >= cmp_ndf$tend + (obs_start_day - 1), "hazard"] = 0
+#   cmp_ndf[cmp_ndf$from == "1" & cmp_ndf$to == "5" & 1 + cmp_ndf$completed_mv_duration >= cmp_ndf$tend + (obs_start_day - 1), "hazard"] = 0
 
   ndf = ndf |> 
-    dplyr::left_join(ref_ndf |> dplyr::select(transition, tend, hazard), by = c("transition", "tend")) |> 
-    dplyr::left_join(cmp_ndf |> dplyr::select(transition, tend, hazard), by = c("transition", "tend"), suffix = c("", "_cmp")) |> 
+    # dplyr::left_join(ref_ndf |> dplyr::select(transition, tend, hazard), by = c("transition", "tend")) |> 
+    # dplyr::left_join(cmp_ndf |> dplyr::select(transition, tend, hazard), by = c("transition", "tend"), suffix = c("", "_cmp")) |> 
     dplyr::mutate(hazard_ratio = hazard_cmp / hazard)
 
   if (ci){
-    ndf = get_hazard_ci(ndf, ref_ped, cmp_ped, B, alpha)
+    ndf = get_hazard_ci(newdata = ndf, ref_ped = ref_ped, cmp_ped = cmp_ped, B = B, bootstrap_size = bootstrap_size, alpha = alpha)
   }
   return(ndf)
 }
-
 
 
 

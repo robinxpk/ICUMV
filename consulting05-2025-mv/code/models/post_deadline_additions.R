@@ -454,14 +454,21 @@ ndf_hr_from_3 = ped |>
     ) |>
     dplyr::filter(grepl("3->", transition))
 
+
+#If (bootstrap) CI is TRUE, then fit models in parallel
+n_cores = 5
+cluster <- parallel::makeCluster(n_cores, outfile = "cluster.log")
+on.exit(parallel::stopCluster(cluster))
+
 ndf_hr_from_3 = get_hazard_ratios(
     ndf = ndf_hr_from_3, 
-    ref_ped = ped_pe2, 
-    ref_model = mdl_pe2, 
-    cmp_ped = ped, 
-    cmp_model = mdl, 
+    ref_ped = ped, 
+    ref_model = mdl, 
+    cmp_ped = ped_pe2, 
+    cmp_model = mdl_pe2, 
     ci = TRUE, 
-    B = 10, # Number of bootstrap iterations
+    B = 100, # Number of bootstrap iterations
+    bootstrap_size = 10000, # Number of unique icu_id to sample in each bootstrap iteration
     alpha = 0.05
 )
 
@@ -471,6 +478,24 @@ plot_hr_from_3_pe2 = ndf_hr_from_3 |>
   # Red reference line at HR = 1
   geom_hline(yintercept = 1, color = "red", size = 1) +
   
+  
+  # Add CIs 
+  geom_rect(
+    # Here, need to adjust data frame to not have the ribbon move beyond day 60. 
+    # Reason for this behavior is the construction based on tend + 1. 
+    data = ndf_hr_from_3 |> dplyr::filter(!tend == 60 - 3) |>dplyr::filter(grepl("3->", transition)), 
+    aes(
+      xmin = tend,
+      xmax = tend + 1,
+      ymin = hr_lower,
+      ymax = hr_upper 
+    ),
+    fill = plot_colors[1], 
+    alpha = 0.15,
+    colour = NA) +
+
+
+
   # Stepwise hazard ratio curve
   geom_step(aes(y = hazard_ratio), color = "black", size = 1) +
   
